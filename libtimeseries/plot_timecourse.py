@@ -1,0 +1,604 @@
+# Non-MD (single-channel) raster+PSTH plotting layer -- port of
+# libtimeseries/plot_timecourse.m and its plotting helpers. See CLAUDE.md
+# for what's intentionally not ported (statistical overlay, table-based
+# grp, stream_2D/stream_lineplot/hist plotting branches, Parts 2-4 of
+# demo_timecourse_data_analysis.m).
+from dataclasses import dataclass
+
+import numpy as np
+
+from .avggrp import Psth, compute_avggrp
+from .colors import get_parula_cmap
+from .grouping import grp2coloridx
+from .rate import compute_rate, conv2rate
+
+_EVENT_COLORS = ["r", "g", "m", "c", "y", "k"] * 3  # cycles with _EVENT_MARKERS below
+_EVENT_MARKERS = ["x", "x", "x", "x", "x", "x", "+", "+", "+", "+", "+", "+", "v", "v", "v", "v", "v", "v"]
+
+
+@dataclass
+class PlotTimecourseResult:
+    axes: object
+    psth: Psth
+    quant_res: np.ndarray | None = None
+
+
+def get_plot_range(psth: Psth, adj_xl: bool = True):
+    """Port of libtimeseries/get_plot_range.m: suggest (xl, yl) axis ranges from a Psth."""
+    x = psth.x
+    xl = (0.0, 1.0)
+    yl = (0.0, 1.0)
+    if np.all(np.isnan(x)):
+        return xl, yl
+
+    n_trial = psth.rate_rsp.shape[0]
+    valid_frac = np.sum(psth.numel, axis=0) > n_trial * 0.05
+    idx_valid = np.flatnonzero(valid_frac)
+    if adj_xl and idx_valid.size and x[idx_valid[0]] < x[idx_valid[-1]]:
+        xl = (float(x[idx_valid[0]]), float(x[idx_valid[-1]]))
+    else:
+        xl = (float(x[0]), float(x[-1]))
+
+    b_vx = (x >= xl[0]) & (x <= xl[1])
+
+    n_group = psth.mean.shape[0]
+    is_valid = np.zeros_like(psth.mean, dtype=bool)
+    for i_g in range(n_group):
+        v = ~np.isnan(psth.mean[i_g]) & ~np.isnan(psth.sem[i_g])
+        with np.errstate(invalid="ignore"):
+            n_max_t = np.nanmax(psth.numel[i_g]) if psth.numel[i_g].size else np.nan
+        if not np.isnan(n_max_t) and n_max_t > 10:
+            v = v & (psth.numel[i_g] > n_max_t * 0.1)
+        is_valid[i_g] = v
+
+    if not np.any(is_valid):
+        return xl, yl
+
+    m_max = np.nanmax(psth.mean[is_valid])
+    m_min = np.nanmin(psth.mean[is_valid])
+    m_p2p = (m_min - (m_max - m_min) * 0.1, m_max + (m_max - m_min) * 0.1)
+
+    mean_bvx = psth.mean[:, b_vx]
+    sem_bvx = psth.sem[:, b_vx]
+    if mean_bvx.size:
+        with np.errstate(invalid="ignore"):
+            m_max_sem = np.nanmax(mean_bvx + sem_bvx * 1.1)
+            m_min_sem = np.nanmin(mean_bvx - sem_bvx * 1.1)
+        yl2 = max(m_p2p[1], m_max_sem)
+        yl1 = min(m_p2p[0], m_min_sem)
+        if not (np.isnan(yl1) or np.isnan(yl2)) and yl1 != yl2:
+            yl = (float(yl1), float(yl2))
+
+    return xl, yl
+
+
+def image_continuous_array(
+    x,
+    array_resp,
+    grp_idx,
+    *,
+    ax=None,
+    cmap=None,
+    adjust_clim: float = 1.0,
+    clim=None,
+    grp_lim: int = 10,
+    show_colorbar: bool = True,
+    skip_nan: bool = False,
+):
+    """Port of libtimeseries/image_continuous_array.m ('stream'/numeric-covariate raster).
+
+    Only the 1D-x (time) branch -- the per-trial-x branch is `assert(0, ...)`
+    (unimplemented) in the MATLAB source itself.
+    """
+    import matplotlib.pyplot as plt
+
+    if ax is None:
+        _, ax = plt.subplots()
+
+    array_resp = np.asarray(array_resp, dtype=float)
+    grp_idx = np.asarray(grp_idx, dtype=float).ravel()
+    n_trial = array_resp.shape[0]
+
+    if cmap is None:
+        ginfo = grp2coloridx(grp_idx, grp_lim)
+        cmap = ginfo.cmap
+
+    if skip_nan:
+        row_mask = ~np.all(np.isnan(array_resp), axis=1) & ~np.isnan(grp_idx)
+    else:
+        row_mask = np.ones(n_trial, dtype=bool) & ~np.isnan(grp_idx)
+    n_shown = int(np.count_nonzero(row_mask))
+
+    extent = [x[0], x[-1], n_shown + 0.5, 0.5]
+    # MATLAB's default colormap (imagesc/image()) is 'parula', not any of
+    # matplotlib's built-ins -- see colors.get_parula_cmap.
+    im = ax.imshow(
+        array_resp[row_mask, :], aspect="auto", extent=extent, cmap=get_parula_cmap(), interpolation="nearest"
+    )
+
+    # group-boundary split lines
+    valid_grp = grp_idx[~np.isnan(grp_idx)]
+    i_grp_changed = np.flatnonzero(np.abs(np.diff(valid_grp)) > 0)
+    if i_grp_changed.size <= grp_lim:
+        for i in i_grp_changed:
+            ax.axhline(i + 1.5, color="k", linewidth=0.5)
+    ax.axvline(0, color="k", linestyle=":", linewidth=0.5)
+
+    if adjust_clim and clim is None:
+        vals = np.sort(array_resp[~np.isnan(array_resp)])
+        if vals.size > 2:
+            n = vals.size
+            lo_idx = min(max(int(round(n * adjust_clim / 100)) - 1, 0), n - 1)
+            hi_idx = min(max(int(round(n * (100 - adjust_clim) / 100)) - 1, 0), n - 1)
+            lo, hi = vals[lo_idx], vals[hi_idx]
+            if hi > lo:
+                im.set_clim(lo, hi)
+    elif clim is not None:
+        im.set_clim(*clim)
+
+    if show_colorbar:
+        plt.colorbar(im, ax=ax, fraction=0.03, pad=0.02)
+
+    ax.set_ylim(n_shown + 0.5, 0.5)
+    ax.set_xlim(x[0], x[-1])
+    ax.set_ylabel("Trial")
+    ax.set_title(f"N={n_shown}/{n_trial}(-{n_trial - n_shown})")
+    return ax, im
+
+
+def plot_raster_array(x, array_resp, grp_idx, *, skip_nan: bool = False, ax=None, cmap=None, raster_size=None, grp_lim: int = 10):
+    """Port of libtimeseries/plot_raster_array.m ('timestamp' dot raster)."""
+    import matplotlib.pyplot as plt
+
+    if ax is None:
+        _, ax = plt.subplots()
+
+    array_resp = np.asarray(array_resp, dtype=float)
+    grp_idx = np.asarray(grp_idx, dtype=float).ravel()
+    n_trial = array_resp.shape[0]
+
+    if cmap is None:
+        ginfo = grp2coloridx(grp_idx, grp_lim)
+        cmap = ginfo.cmap
+
+    est_n_trial = int(np.sum(~np.isnan(grp_idx) & np.any(~np.isnan(array_resp), axis=1)))
+    if raster_size is not None:
+        marker_size = raster_size
+    elif est_n_trial > 1500:
+        marker_size = 0.5
+    elif est_n_trial > 500:
+        marker_size = 1
+    elif est_n_trial > 200:
+        marker_size = 2
+    elif est_n_trial > 100:
+        marker_size = 3
+    elif est_n_trial > 50:
+        marker_size = 4
+    elif est_n_trial > 25:
+        marker_size = 5
+    else:
+        marker_size = 6
+
+    n_resp = np.full(n_trial, np.nan)
+    row_idx = 1
+    for i_t in range(n_trial):
+        row_all_nan = np.all(np.isnan(array_resp[i_t]))
+        if row_all_nan or np.isnan(grp_idx[i_t]):
+            n_resp[i_t] = np.nan
+        else:
+            n_resp[i_t] = np.nansum(array_resp[i_t])
+
+        if skip_nan and np.isnan(n_resp[i_t]):
+            continue
+
+        resp_idx = np.flatnonzero(array_resp[i_t] > 0)
+        if resp_idx.size and not np.isnan(grp_idx[i_t]):
+            color = cmap[int(grp_idx[i_t]) - 1]
+        else:
+            color = "k"
+        ax.plot(x[resp_idx], np.full(resp_idx.size, row_idx), ".", color=color, markersize=marker_size)
+        row_idx += 1
+
+    ax.axvline(0, color="k", linestyle=":", linewidth=0.5)
+    if row_idx > 1:
+        ax.set_ylim(row_idx - 0.5, 0.5)
+        ax.set_xlim(x[0], x[-1])
+    ax.set_ylabel("Trial")
+    n_nan = int(np.sum(np.isnan(n_resp)))
+    ax.set_title(f"N={n_trial - n_nan}/{n_trial} (NaN={n_nan})")
+    return ax
+
+
+def mark_group_on_plot(ax, grp_idx, cmap, n_color: int):
+    """Simplified port of libtimeseries/mark_group_on_plot.m: colored squares
+    at the raster's right edge. Draws directly on `ax` (skip MATLAB's
+    linked-overlay-axes machinery -- not needed in matplotlib). No-op for
+    1 group, matching MATLAB.
+    """
+    if n_color <= 1:
+        return
+
+    grp_idx = np.asarray(grp_idx, dtype=float).ravel()
+    n_trial = grp_idx.size
+    xl = ax.get_xlim()
+    x_off = xl[0] + (xl[1] - xl[0]) * 1.015
+    trial_idx = np.arange(1, n_trial + 1)
+
+    for i_g in range(1, n_color + 1):
+        mask = grp_idx == i_g
+        if not np.any(mask):
+            continue
+        ax.scatter(
+            np.full(int(np.count_nonzero(mask)), x_off),
+            trial_idx[mask],
+            s=18,
+            color=cmap[i_g - 1],
+            marker="s",
+            clip_on=False,
+        )
+    ax.set_xlim(xl)
+
+
+def compute_events_on_psth(events, trigger, grpid, event_header):
+    """Port of libtimeseries/compute_events_on_psth.m: per-group median event
+    timing (seconds), plus a per-event skip flag if the event always
+    coincides with the trigger.
+
+    events : array [nTrial, nEvent] (ms, absolute session time)
+    trigger : array [nTrial]
+    grpid : array [nTrial], 1-based float group id (NaN excluded)
+
+    Returns
+    -------
+    med_events : dict {group_id (int) -> array [nEvent]} median times (s)
+    skip_events : array [nEvent] bool
+    """
+    events = np.asarray(events, dtype=float)
+    if events.ndim == 1:
+        events = events[:, None]
+    trigger = np.asarray(trigger, dtype=float).ravel()
+    grpid = np.asarray(grpid, dtype=float).ravel()
+
+    aligned = events - trigger[:, None]
+    skip_events = np.all(aligned == 0, axis=0)
+
+    valid = ~np.isnan(grpid)
+    med_events = {}
+    for g in np.unique(grpid[valid]):
+        with np.errstate(invalid="ignore"):
+            med_events[int(g)] = np.nanmedian(aligned[grpid == g], axis=0) / 1000.0
+
+    return med_events, skip_events
+
+
+def plot_events_on_psth(ax, events, trigger, grpid, event_header):
+    """Port of libtimeseries/plot_events_on_psth.m (+ plot_event_on_psth_table.m):
+    one vertical line per (group, event), colored by event column."""
+    if events is None or np.asarray(events).size == 0:
+        return
+
+    med_events, skip_events = compute_events_on_psth(events, trigger, grpid, event_header)
+    for i_e, header in enumerate(event_header):
+        if skip_events[i_e]:
+            continue
+        color = _EVENT_COLORS[i_e % len(_EVENT_COLORS)]
+        for g, med in med_events.items():
+            ax.axvline(med[i_e], color=color, linewidth=0.8, label=None)
+
+
+def plot_events_on_raster(ax, events, trigger, grpid, idx_trials, event_header):
+    """Port of libtimeseries/plot_events_on_raster.m: per-trial event markers
+    on the raster, colored/shaped by event column, in the same trial row
+    order as the raster (idx_trials)."""
+    if events is None or np.asarray(events).size == 0:
+        return
+
+    events = np.asarray(events, dtype=float)
+    if events.ndim == 1:
+        events = events[:, None]
+    trigger = np.asarray(trigger, dtype=float).ravel()
+    grpid = np.asarray(grpid, dtype=float).ravel()
+    aligned = events - trigger[:, None]
+
+    # NOTE: assumes the raster wasn't drawn with skip_nan=True (which
+    # compacts out invalid rows, shifting row positions) -- not exercised
+    # by the current demo (event overlays are only used with 'stream',
+    # which never compacts rows), but would need matching compaction logic
+    # here if combined with a skip_nan=True 'timestamp' raster.
+    n_trial = grpid.size
+    row_of_trial = np.full(n_trial, np.nan)
+    row_of_trial[idx_trials] = np.arange(1, n_trial + 1)
+    row_of_trial[np.isnan(grpid[idx_trials])] = np.nan  # NaN-grp trials aren't drawn as rows
+
+    msize = 2 if n_trial > 200 else 3
+    for i_e in range(events.shape[1]):
+        color = _EVENT_COLORS[i_e % len(_EVENT_COLORS)]
+        marker = _EVENT_MARKERS[i_e % len(_EVENT_MARKERS)]
+        y = row_of_trial
+        x = aligned[:, i_e] / 1000.0
+        valid = ~np.isnan(y)
+        ax.plot(x[valid], y[valid], marker, color=color, markersize=msize, linestyle="none")
+
+
+def shade_plot(ax, tws, py=(0.9, 1.0), cmap=None):
+    """Port of libutil/shade_plot.m: shade time window(s) on `ax`."""
+    tws = np.atleast_2d(np.asarray(tws, dtype=float))
+    n_win = tws.shape[0]
+    if cmap is None:
+        if n_win == 1:
+            cmap = np.array([[0.8, 0.8, 0.8]])
+        else:
+            import matplotlib.pyplot as plt
+
+            # MATLAB's hsv(n) spaces hues over [0, 1) -- endpoint=False,
+            # since hue 0 and hue 1 are the same color (red) on the wheel.
+            hues = np.linspace(0, 1, n_win, endpoint=False)
+            cmap = (plt.get_cmap("hsv")(hues)[:, :3] + 4) / 5
+
+    yl = ax.get_ylim()
+    for i in range(n_win):
+        tw = tws[i]
+        ax.axvspan(tw[0], tw[1], ymin=py[0], ymax=py[1], color=cmap[i], zorder=0, linewidth=0)
+        if tw.size == 4:
+            ax.axvspan(tw[2], tw[3], ymin=py[0], ymax=py[1], color=cmap[i], zorder=0, linewidth=0)
+    ax.set_ylim(yl)
+    return ax
+
+
+def plot_psma(
+    psth: Psth,
+    *,
+    eb_type: str = "patch",
+    cmap=None,
+    ax=None,
+    event=None,
+    event_header=None,
+    trigger=None,
+    base_lim=None,
+    grp_xlim=None,
+    valid_x_crit: float = 0.5,
+    show_legend: bool = True,
+    legend_gnum: bool = False,
+    subsample_x: int = 1,
+    set_lim: int = 1,
+):
+    """Port of libtimeseries/plot_psma.m: mean +/- SEM per group.
+
+    Statistical significance marking (pDiff/pBaseDiff/p2 sig-squares and
+    p-value text) is intentionally not ported -- see CLAUDE.md.
+    """
+    import matplotlib.pyplot as plt
+
+    if ax is None:
+        _, ax = plt.subplots()
+    if psth is None or psth.gname is None or len(psth.gname) == 0:
+        return ax
+
+    n_color = psth.mean.shape[0]
+    cmap = psth.cmap if cmap is None else np.asarray(cmap)
+    x = psth.x
+    mean_rate = psth.mean.copy()
+
+    if base_lim is not None:
+        lo, hi = base_lim
+        b_win = (x >= lo) & (x < hi)
+        with np.errstate(invalid="ignore"):
+            base_rate = np.nanmean(mean_rate[:, b_win], axis=1)
+        mean_rate = mean_rate - base_rate[:, None]
+
+    resample_mask = np.zeros(x.size, dtype=bool)
+    resample_mask[::subsample_x] = True
+
+    handles = {}
+    for i_g in psth.idx_sorted_by_num:
+        i0 = int(i_g) - 1
+        is_valid = ~np.isnan(mean_rate[i0]) & ~np.isnan(psth.sem[i0])
+        is_valid &= psth.numel[i0] > psth.n_grp[i0] * valid_x_crit
+        if grp_xlim is not None:
+            lo_g, hi_g = grp_xlim[i0]
+            is_valid &= (x >= lo_g) & (x < hi_g)
+        is_valid &= resample_mask
+        if not np.any(is_valid):
+            continue
+
+        color = cmap[i0]
+        xv, mv, sv = x[is_valid], mean_rate[i0, is_valid], psth.sem[i0, is_valid]
+        if eb_type == "patch":
+            (line,) = ax.plot(xv, mv, color=color)
+            ax.fill_between(xv, mv - sv, mv + sv, color=color, alpha=0.3, linewidth=0)
+        elif eb_type == "none":
+            (line,) = ax.plot(xv, mv, color=color)
+        else:  # 'line'/'bar' -- plain errorbar fallback
+            eb = ax.errorbar(xv, mv, yerr=sv, color=color)
+            line = eb.lines[0]
+        handles[int(i_g)] = (line, str(psth.gname[i0]))
+
+    xl, yl = get_plot_range(psth)
+    if set_lim in (1, 2):
+        ax.set_xlim(xl)
+        if set_lim == 1:
+            cur_yl = ax.get_ylim()
+            yl = (min(yl[0], cur_yl[0]), max(yl[1], cur_yl[1]))
+        ax.set_ylim(yl)
+
+    ax.axvline(0, color="k", linestyle=":", linewidth=0.5)
+    ax.axhline(0, color="k", linestyle=":", linewidth=0.5)
+
+    if event is not None and event_header is not None and trigger is not None:
+        # single-session: caller supplies raw event/trigger arrays directly.
+        plot_events_on_psth(ax, event, trigger, psth.grpid, event_header)
+    elif event_header is not None and psth.event is not None:
+        # population-level (plot_mpsths etc.): psth.event already holds
+        # per-group median times (seconds) -- matches plot_psma.m's own
+        # `events = psth.event(:, event_header); ... zeros(nG,1), (1:nG)'`
+        # (there's no single "trigger" once psths have been averaged).
+        cols = [event_header] if isinstance(event_header, str) else list(event_header)
+        cols = [c for c in cols if c in psth.event]
+        if cols:
+            events_ms = np.column_stack([psth.event[c] * 1000.0 for c in cols])
+            n_g = events_ms.shape[0]
+            plot_events_on_psth(ax, events_ms, np.zeros(n_g), np.arange(1, n_g + 1), cols)
+
+    if show_legend and n_color > 1 and handles:
+        order = [int(i) for i in psth.idx_sorted_by_num if int(i) in handles]
+        lines = [handles[i][0] for i in order]
+        if legend_gnum:
+            gnumel = psth.gnumel
+            labels = [f"{handles[i][1]}(n={int(gnumel[i - 1])})" for i in order]
+        else:
+            labels = [handles[i][1] for i in order]
+        ax.legend(lines, labels, fontsize=7, loc="best")
+
+    return ax
+
+
+def _sort_trial_order(grp, trigger):
+    """Row order for the raster: mirrors MATLAB's sortrows([grp (1:n_trial)']),
+    grp's columns taking priority left-to-right, NaN sorted last."""
+    grp = np.asarray(grp, dtype=float)
+    if grp.ndim == 1:
+        grp = grp[:, None]
+    n_trial = grp.shape[0]
+    keys = [np.arange(n_trial)]
+    for c in range(grp.shape[1] - 1, -1, -1):
+        col = grp[:, c]
+        keys.append(np.where(np.isnan(col), np.inf, col))
+    return np.lexsort(keys)
+
+
+def plot_timecourse(
+    data_type,
+    ts_resp,
+    trigger,
+    trial_start,
+    trial_end,
+    grp=None,
+    *,
+    win_len=100,
+    errbar_type: str = "patch",
+    adjust_clim: float = 1.0,
+    clim=None,
+    cmap=None,
+    event=None,
+    event_header=None,
+    event_on_raster: str = "dot",
+    quant_win=None,
+    plot_type: str = "both",
+    grp_lim: int = 10,
+    valid_x_crit: float = 0.5,
+    resample_bin: int = 10,
+    base_sub_win=None,
+    distance_edge=None,
+    ax_raster=None,
+    ax_psth=None,
+):
+    """Port of libtimeseries/plot_timecourse.m (non-MD single-channel raster+PSTH).
+
+    Not ported (see CLAUDE.md): statistical overlay (test_diff/roc),
+    table-based grp, 'stream_2D'/'stream_lineplot' plotting,
+    psth_type='hist', the 'lick' raster overlay, FDR, use_this_psth reuse.
+    """
+    import matplotlib.pyplot as plt
+
+    trigger = np.asarray(trigger, dtype=float).ravel()
+    n_trial = trigger.size
+
+    if grp is None:
+        grp = np.ones(n_trial)
+    grp = np.asarray(grp, dtype=float)
+    if grp.ndim == 1:
+        grp = grp[:, None]
+
+    # nullify grp for trials with invalid trigger/trial windows -- matches
+    # the caller contract documented on compute_avggrp.m/compute_avggrp.py
+    trial_start_arr = np.asarray(trial_start, dtype=float).ravel()
+    trial_end_arr = np.asarray(trial_end, dtype=float).ravel()
+    b_valid = ~np.isnan(trigger)
+    if trial_start_arr.size > 1:
+        b_valid &= ~np.isnan(trial_start_arr)
+    if trial_end_arr.size > 1:
+        b_valid &= ~np.isnan(trial_end_arr)
+    grp[~b_valid, :] = np.nan
+
+    x, rate_rsp, array_rsp, _base_rate = compute_rate(
+        data_type,
+        ts_resp,
+        trigger,
+        trial_start,
+        trial_end,
+        win_len=win_len,
+        base_sub_win=base_sub_win,
+        distance_edge=distance_edge,
+    )
+
+    psth = compute_avggrp(x, rate_rsp, grp, grp_lim=grp_lim, valid_x_crit=valid_x_crit, resample_bin=resample_bin)
+    psth.array_rsp = array_rsp
+    if isinstance(data_type, str) and data_type == "timestamp":
+        psth.win_len = win_len
+
+    # compute (but don't necessarily plot yet) event info, matching
+    # plot_timecourse.m's `psth.event = m_sEvents` -- done before the
+    # plot_type='none' early return, same as the MATLAB source.
+    if event is not None and event_header is not None:
+        med_events, _skip = compute_events_on_psth(event, trigger, psth.grpid, event_header)
+        sorted_groups = sorted(med_events)
+        psth.event = {
+            name: np.array([med_events[g][i] for g in sorted_groups]) for i, name in enumerate(event_header)
+        }
+
+    if cmap is None:
+        cmap = psth.cmap
+
+    idx_trials = _sort_trial_order(grp, trigger)
+
+    quant_res = None
+    if plot_type == "none":
+        axes = None
+    else:
+        if ax_raster is None or ax_psth is None:
+            fig, (ax_raster, ax_psth) = plt.subplots(
+                2, 1, figsize=(6, 6), gridspec_kw={"height_ratios": [0.7, 0.3]}
+            )
+
+        if not isinstance(data_type, str):
+            # numeric (covariate-binning) data_type never populates array_rsp
+            # (matches compute_rate.m); the raster shows rate_rsp instead.
+            image_continuous_array(
+                x, rate_rsp[idx_trials, :], psth.grpid[idx_trials], ax=ax_raster, cmap=cmap,
+                adjust_clim=adjust_clim, clim=clim, grp_lim=grp_lim, skip_nan=True,
+            )
+        elif data_type == "timestamp":
+            plot_raster_array(
+                x, array_rsp[idx_trials, :], psth.grpid[idx_trials], ax=ax_raster, cmap=cmap,
+                grp_lim=grp_lim, skip_nan=True,
+            )
+        elif data_type == "stream":
+            image_continuous_array(
+                x, array_rsp[idx_trials, :], psth.grpid[idx_trials], ax=ax_raster, cmap=cmap,
+                adjust_clim=adjust_clim, clim=clim, grp_lim=grp_lim,
+            )
+        else:
+            raise NotImplementedError(f"plot_timecourse: data_type={data_type!r} plotting not ported")
+
+        mark_group_on_plot(ax_raster, psth.grpid[idx_trials], cmap, psth.n_color)
+
+        plot_psma(psth, eb_type=errbar_type, cmap=cmap, ax=ax_psth, event=event, event_header=event_header, trigger=trigger)
+
+        if event is not None and event_header is not None:
+            plot_events_on_psth(ax_psth, event, trigger, psth.grpid, event_header)
+            if event_on_raster == "dot":
+                plot_events_on_raster(ax_raster, event, trigger, psth.grpid, idx_trials, event_header)
+
+        if quant_win is not None:
+            quant_win = np.atleast_2d(np.asarray(quant_win, dtype=float))
+            shade_plot(ax_psth, quant_win, (0.9, 1.0))
+            quant_res = np.column_stack(
+                [
+                    conv2rate(data_type, ts_resp, trigger + np.round(qw[0] * 1000), trigger + np.round(qw[1] * 1000))
+                    for qw in quant_win
+                ]
+            )
+
+        axes = (ax_raster, ax_psth)
+
+    return PlotTimecourseResult(axes=axes, psth=psth, quant_res=quant_res)

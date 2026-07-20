@@ -1,4 +1,25 @@
+from pathlib import Path
+
 import numpy as np
+
+_PARULA_LUT_PATH = Path(__file__).parent / "parula_colormap.csv"
+_parula_cmap = None  # lazy-built matplotlib ListedColormap, cached
+
+
+def get_parula_cmap():
+    """MATLAB's default colormap (since R2014b), used by imagesc/image() and
+    thus by image_continuous_array.m's raster. Not one of matplotlib's
+    built-ins, so the exact 256-color LUT is pulled directly from MATLAB
+    (`parula(256)`) and cached in parula_colormap.csv -- see that file's
+    generation note in CLAUDE.md if it ever needs regenerating."""
+    global _parula_cmap
+    if _parula_cmap is None:
+        from matplotlib.colors import ListedColormap
+
+        lut = np.loadtxt(_PARULA_LUT_PATH, delimiter=",")
+        _parula_cmap = ListedColormap(lut, name="parula")
+    return _parula_cmap
+
 
 _FIXED_CMAPS = {
     1: [[0, 0, 0]],
