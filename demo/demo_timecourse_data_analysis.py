@@ -1,14 +1,17 @@
 """Port of libtimeseries/demo_timecourse_data_analysis.m.
 
-Part 1 (single-session analysis) -- the plot_timecourse-focused cells only.
-Part 2 (multi-session/population plotting) -- the plot_mpsths/
-plot_mpsth_xneuron cells, against the real GCaMP_TrialOn.mat dataset.
+Part 1 (single-session analysis) -- the plot_timecourse-focused cells,
+including the asave_psth/reload/plot_barpair/plot_barpair_grp tail (cases
+06b, 13b-13d -- previously deferred, now ported alongside libpopulation's
+plot_barpair/plot_barpair_grp; `split_axes.m` itself is simplified away,
+see case 06b's comment). Part 2 (multi-session/population plotting) --
+the plot_mpsths/plot_mpsth_xneuron cells, against the real
+GCaMP_TrialOn.mat dataset.
 
 Skipped per CLAUDE.md scope decisions: the tb_cond-table grouping cell in
-Part 1 (functionally identical to the preceding vector-grp cell), the
-asave_psth/reload/plot_barpair*/split_axes cells, and Parts 3-4 (table-
-driven batch loading, large-scale neuron PSTHs -- separate subsystems,
-deferred to a future porting round).
+Part 1 (functionally identical to the preceding vector-grp cell), and
+Parts 3-4 (table-driven batch loading, large-scale neuron PSTHs --
+separate subsystems, deferred to a future porting round).
 
 Run: python demo/demo_timecourse_data_analysis.py
 Produces demo/output/py_NN_*.png for visual comparison against MATLAB.
@@ -22,9 +25,10 @@ import matplotlib.pyplot as plt
 import numpy as np
 from scipy.io import loadmat
 
+from libpopulation.plotting import plot_barpair, plot_barpair_grp
 from libtimeseries.plot_timecourse import plot_timecourse
 from libtimeseries.population import plot_mpsth_xneuron, plot_mpsths
-from libtimeseries.psth_io import dict_to_psth, load_psth
+from libtimeseries.psth_io import dict_to_psth, load_psth, save_psth
 from libtimeseries.rate import conv2rate
 
 ROOT = Path(__file__).parent
@@ -155,6 +159,24 @@ def main():
     res.axes[0].set_title("Sort by another variable")
     savefig(res.axes[0].figure, "06_multicol_grp_sort")
 
+    # -- 06b: asave_psth/load_psth round-trip, then plot_psma on the reload --
+    # matches the MATLAB demo's `asave_psth(...); d = load(...); plot_psma(d.m0s1r1, ...)`
+    # cell -- previously deferred (CLAUDE.md's "asave_psth/reload/
+    # plot_barpair*/split_axes tail of Part 1"). MATLAB additionally wraps
+    # this in `split_axes(gca, 1, 2)`, a purely cosmetic libutil subplot-
+    # position-splitter whose own return value isn't even used by this
+    # cell -- not reproduced pixel-for-pixel, same simplification precedent
+    # as `mark_group_on_plot.m`'s linked-overlay-axes machinery.
+    from libtimeseries.plot_timecourse import plot_psma
+
+    psth_path = OUTDIR / "sample_psth.mat"
+    save_psth(psth_path, res.psth, "m0s1r1")
+    d = {name: dict_to_psth(p) for name, p in load_psth(psth_path).items()}
+    fig, ax = plt.subplots()
+    plot_psma(d["m0s1r1"], event_header="VStimOn", ax=ax)
+    ax.set_title("Plot loaded PSTH")
+    savefig(fig, "06b_saved_psth_reload")
+
     # -- 07: median-split grp via conv2rate --
     avg_speed_tr = conv2rate("stream", speed, trial_start, trial_end)
     median_speed = np.median(avg_speed_tr)
@@ -199,6 +221,27 @@ def main():
     )
     res.axes[0].set_title("quant_win")
     savefig(res.axes[0].figure, "13_quant_win")
+    quant_res = res.quant_res  # reused below (cases 13b-13d)
+
+    # -- 13b: plot_barpair on the pooled (unsorted-by-condition) quant_res --
+    fig, ax = plt.subplots()
+    plot_barpair(quant_res, ax=ax)
+    ax.set_xticks([1, 2])
+    ax.set_xticklabels(["preRew", "postRew"])
+    ax.set_ylabel("DA (zscore)")
+    savefig(fig, "13b_barpair_quant")
+
+    # -- 13c: plot_barpair_grp, test_mode='withingrp' (pretty plot, no stats) --
+    fig, ax = plt.subplots()
+    plot_barpair_grp(quant_res, expcond, show_individual=False, test_mode="withingrp", ax=ax)
+    ax.set_ylabel("DA (zscore)")
+    savefig(fig, "13c_barpair_grp_withingrp")
+
+    # -- 13d: plot_barpair_grp, test_mode='allpairs' (all (window*grp) pairs tested) --
+    fig, ax = plt.subplots()
+    plot_barpair_grp(quant_res, expcond, show_individual=False, test_mode="allpairs", ax=ax)
+    ax.set_ylabel("DA (zscore)")
+    savefig(fig, "13d_barpair_grp_allpairs")
 
     # -- 14: numeric data_type (position covariate) --
     res = plot_timecourse(position, da_sensor, vstim_on, -2000, reward + 3000, expcond)

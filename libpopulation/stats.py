@@ -1,0 +1,225 @@
+# Nonparametric statistics core used by libpopulation's plotting functions
+# -- test_same_dist.m (nonparametric path only), corrN.m, GenRegLineData.m,
+# and a closed-form equivalent of the external regress_perp.m. See
+# CLAUDE.md for the parametric-path scope decision and the
+# closed-form-vs-lsqnonlin deviation for orthogonal regression.
+from __future__ import annotations
+
+import warnings
+
+import numpy as np
+from scipy import stats as sp_stats
+
+from .grouping import grp2idx, grpname
+
+
+def signrank(x, y=None) -> float:
+    """MATLAB signrank-compatible Wilcoxon signed-rank test: MATLAB's
+    default switches from its exact method to a normal approximation
+    above a sample-size threshold. Confirmed empirically via the MATLAB
+    MCP tool (not documented precisely in `help signrank`): N<=15 exact,
+    N>=16 approximate -- scipy.stats.wilcoxon's own 'auto' heuristic uses
+    a different cutoff, so this must be selected explicitly to match real
+    MATLAB output."""
+    diffs = np.asarray(x, dtype=float) if y is None else np.asarray(x, dtype=float) - np.asarray(y, dtype=float)
+    diffs = diffs[~np.isnan(diffs)]
+    if diffs.size == 0:
+        return np.nan
+    method = "exact" if diffs.size <= 15 else "approx"
+    return float(sp_stats.wilcoxon(diffs, method=method).pvalue)
+
+
+def ranksum(x, y) -> float:
+    """MATLAB ranksum-compatible Wilcoxon rank-sum (Mann-Whitney U) test:
+    confirmed empirically via the MATLAB MCP tool that MATLAB's default
+    switches from exact to a normal approximation once min(n1,n2) >= 10 --
+    scipy.stats.mannwhitneyu's own 'auto' heuristic differs, so this must
+    be selected explicitly to match real MATLAB output."""
+    x = np.asarray(x, dtype=float)
+    y = np.asarray(y, dtype=float)
+    x = x[~np.isnan(x)]
+    y = y[~np.isnan(y)]
+    if x.size == 0 or y.size == 0:
+        return np.nan
+    method = "exact" if min(x.size, y.size) <= 9 else "asymptotic"
+    return float(sp_stats.mannwhitneyu(x, y, alternative="two-sided", method=method).pvalue)
+
+
+def test_same_dist(x, grp, test_type: str = "nonpar", sig_crit: float = 0.05):
+    """Port of test_same_dist.m, nonparametric path only.
+
+    Returns (p_diff, b_non_equal_var, mc_comparison, mc_means, p_pair):
+    - p_diff: Mann-Whitney U (2 groups) or Kruskal-Wallis (>2 groups) p-value.
+    - b_non_equal_var: always False -- test_same_dist.m computes a Levene's-test
+      p-value (`pEqualVar`) and warns on it, but never actually assigns it to
+      `bNonEqualVar` before using that variable to pick between ranksum/kstest2.
+      Confirmed by reading the source: `bNonEqualVar = false;` is set once and
+      never reassigned, so the kstest2 branch is dead code in real MATLAB --
+      replicated here as always-ranksum to match real MATLAB's actual (if
+      accidental) behavior rather than the evidently-intended one, since
+      matching output on real data is what parity testing checks.
+    - mc_comparison: [n_pairs, 3] array of [i, j, is_sig] (1-based group
+      indices, matching MATLAB's convention -- these are used directly as
+      bar-plot x-positions downstream, not array indices).
+    - mc_means: always None -- only ever produced by the (unported) ANOVA
+      scaffold in test_same_dist.m and not used by anything downstream of
+      the nonparametric path.
+    - p_pair: [n_cond, n_cond] pairwise Mann-Whitney U p-values, upper
+      triangular, NaN elsewhere. No multiple-comparison correction --
+      matches MATLAB's own "I do not compensate for multiple comparisons"
+      comment in the nonparametric branch.
+    """
+    if test_type != "nonpar":
+        raise NotImplementedError(
+            f"test_same_dist: test_type={test_type!r} (parametric path) is not ported -- see CLAUDE.md"
+        )
+
+    x = np.atleast_1d(np.asarray(x, dtype=float))
+    grp = np.atleast_1d(np.asarray(grp, dtype=float))
+    b_valid = ~np.isnan(x) & ~np.isnan(grp)
+    x = x[b_valid]
+    grp = grp[b_valid]
+
+    grpid, uniq = grp2idx(grp)
+    gname = grpname(uniq)
+    n_cond = int(np.max(grpid)) if grpid.size else 0
+
+    b_non_equal_var = False
+    p_pair = np.full((n_cond, n_cond), np.nan)
+    p_diff = np.nan
+    mc_comparison = np.empty((0, 3))
+
+    if len(gname) == 2:
+        n1 = np.count_nonzero(grpid == 1)
+        n2 = np.count_nonzero(grpid == 2)
+        if n1 == 0 or n2 == 0:
+            warnings.warn("test_same_dist: 1/2 group is empty. skip test")
+            return p_diff, b_non_equal_var, mc_comparison, None, p_pair
+    elif len(gname) > 2 and x.size > np.unique(grp).size:
+        pass
+    else:
+        warnings.warn("test_same_dist: group # is not appropriate for test. skip")
+        return p_diff, b_non_equal_var, mc_comparison, None, p_pair
+    if len(gname) == x.size:
+        warnings.warn(f"# of group ({len(gname)}) == # of data ({x.size}). not enough # per group. skip.")
+        return p_diff, b_non_equal_var, mc_comparison, None, p_pair
+
+    # Equal-variance diagnostic (Levene's test on deviations from the group
+    # mean, matching MATLAB's vartestn(...,'TestType','LeveneAbsolute')) --
+    # warning only; see b_non_equal_var docstring note above.
+    levene_groups = [x[grpid == (i + 1)] for i in range(n_cond)]
+    levene_groups = [g[~np.isnan(g)] for g in levene_groups if np.count_nonzero(~np.isnan(g)) > 1]
+    if len(levene_groups) >= 2:
+        _, p_equal_var = sp_stats.levene(*levene_groups, center="mean")
+        if p_equal_var < sig_crit:
+            warnings.warn(f"equal variance condition does not meet (P={p_equal_var:.2g})")
+
+    if len(gname) == 2:
+        g1 = x[grpid == 1]
+        g2 = x[grpid == 2]
+        p_diff = ranksum(g1, g2)
+    else:
+        groups = [x[grpid == (i + 1)] for i in range(n_cond)]
+        groups = [g for g in groups if g.size]
+        p_diff = float(sp_stats.kruskal(*groups).pvalue)
+
+    rows = []
+    for i_r in range(1, n_cond + 1):
+        for i_c in range(i_r + 1, n_cond + 1):
+            g1 = x[grpid == i_r]
+            g2 = x[grpid == i_c]
+            if g1.size == 0 or g2.size == 0:
+                continue
+            p = ranksum(g1, g2)
+            p_pair[i_r - 1, i_c - 1] = p
+            rows.append([i_r, i_c, float(p < sig_crit)])
+    mc_comparison = np.array(rows) if rows else np.empty((0, 3))
+
+    return p_diff, b_non_equal_var, mc_comparison, None, p_pair
+
+
+def corr_n(x, y=None, method: str = "spearman"):
+    """Port of corrN.m: wraps a correlation with valid (non-NaN,
+    pairwise-excluded) N counting. Returns (r, p, N)."""
+    x = np.atleast_1d(np.asarray(x, dtype=float))
+    y = x if y is None else np.atleast_1d(np.asarray(y, dtype=float))
+    valid = ~np.isnan(x) & ~np.isnan(y)
+    n = int(np.count_nonzero(valid))
+    if n < 2:
+        return np.nan, np.nan, n
+    if method == "spearman":
+        r, p = sp_stats.spearmanr(x[valid], y[valid])
+    elif method == "pearson":
+        r, p = sp_stats.pearsonr(x[valid], y[valid])
+    else:
+        raise ValueError(f"Unknown correlation method: {method!r}")
+    return float(r), float(p), n
+
+
+def orthogonal_regress(x, y):
+    """Closed-form equivalent of the external regress_perp.m
+    (Z:\\km_lab\\km_export\\regress_type2\\, not in the ported libkm tree --
+    see CLAUDE.md): minimizes the sum of squared perpendicular
+    point-to-line distances. The real regress_perp.m does this iteratively
+    via lsqnonlin (confirmed by reading regress_slope.m/regress_int.m/
+    point2line.m); this is the exact closed-form 2D total-least-squares
+    solution instead -- same optimum, no iteration, validated numerically
+    against real MATLAB's regress_perp output.
+
+    Returns (slope, intercept).
+    """
+    x = np.atleast_1d(np.asarray(x, dtype=float))
+    y = np.atleast_1d(np.asarray(y, dtype=float))
+    mx = np.mean(x)
+    my = np.mean(y)
+    dx = x - mx
+    dy = y - my
+    sxx = np.sum(dx * dx)
+    syy = np.sum(dy * dy)
+    sxy = np.sum(dx * dy)
+    if sxy == 0:
+        slope = np.inf if sxx < syy else 0.0
+    else:
+        slope = (syy - sxx + np.sqrt((syy - sxx) ** 2 + 4 * sxy**2)) / (2 * sxy)
+    intercept = my - slope * mx
+    return float(slope), float(intercept)
+
+
+def friedman_test(x) -> float:
+    """Friedman's test (chi-square approximation), for use where
+    scipy.stats.friedmanchisquare's hard "at least 3 samples" requirement
+    doesn't match MATLAB's friedman.m -- plot_barpair.m calls it with
+    nCond==2 too (its own comment notes the k=2 p-value differs from a
+    plain signed-rank test, implying it's a real, allowed case in real
+    MATLAB, not an error). Same chi-square-approximation formula scipy
+    uses internally, just without the >=3-column restriction.
+
+    x: [n_blocks, k_treatments], no NaN.
+    """
+    x = np.asarray(x, dtype=float)
+    n, k = x.shape
+    if k < 2:
+        return np.nan
+    ranks = sp_stats.rankdata(x, axis=1)
+    rank_sums = ranks.sum(axis=0)
+    stat = (12.0 / (n * k * (k + 1))) * np.sum(rank_sums**2) - 3 * n * (k + 1)
+    return float(sp_stats.chi2.sf(stat, k - 1))
+
+
+def gen_reg_line_data(slope: float, intercept: float, xl, yl=None) -> np.ndarray:
+    """Port of GenRegLineData.m: 10 (x, y) points along a regression line,
+    clipped to the intersection of the given x-range and the x-range
+    implied by the given y-range."""
+    if yl is None:
+        yl = xl
+    xl = np.asarray(xl, dtype=float)
+    yl = np.asarray(yl, dtype=float)
+    xl_by_yl = np.sort((yl - intercept) / slope)
+
+    xl_final = np.empty(2)
+    xl_final[0] = xl[0] if xl[0] > xl_by_yl[0] else xl_by_yl[0]
+    xl_final[1] = xl_by_yl[1] if xl[1] > xl_by_yl[1] else xl[1]
+
+    x = np.linspace(xl_final[0], xl_final[1], 10)
+    y = slope * x + intercept
+    return np.column_stack([x, y])
