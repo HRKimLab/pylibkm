@@ -26,8 +26,14 @@ from libtimeseries.avggrp import Psth
 from libtimeseries.psth_io import dict_to_psth, load_psth
 from libtimeseries.population import (
     adjust_psth_range,
+    cell2psths,
+    combine_psth_trials,
     get_mpsths_events,
     homogenize_psths,
+    plot_combined_psth_raws,
+    plot_mpsths_foreach,
+    plot_multiple_psths,
+    remove_empty,
     set_mpsth_titles,
     sort_psth_structs,
     str2unitkey5,
@@ -194,3 +200,198 @@ def test_set_mpsth_titles_strips_common_mouse_id():
 def test_set_mpsth_titles_keeps_names_when_mixed_mice():
     names = ["m5s1r1", "m6s2r1"]
     assert set_mpsth_titles(names) == names
+
+
+# --- adjust_psth_range(adjust_anyway=True) ---------------------------------
+
+
+def test_adjust_psth_range_adjust_anyway_pads_with_nan_and_keeps_seconds():
+    """Real MATLAB's adjust_anyway=true path is a confirmed bug (see
+    CLAUDE.md "Known deviations") -- by the time modify_psth.m's
+    'adjust_x' op runs, its own x argument has already been converted to
+    milliseconds internally, and gets ismember-matched against psth.x
+    (still in seconds) and then assigned directly to the returned psth.x.
+    Verified empirically via the MATLAB MCP tool against real GCaMP data
+    (ref_population_adjust_x_anyway.mat): the real output's x really is
+    in milliseconds (e.g. -3000, not -3), and because ms-scale/seconds-scale
+    values almost never coincide, the reindexed mean ends up almost
+    entirely NaN except for a tiny coincidental cluster near x=0 -- not a
+    useful "expand the psth" result, confirming this is unintentional
+    rather than a deliberate design choice worth replicating. So this
+    test verifies the *intended* behavior (hand-computed expected values,
+    not compared against that literal MATLAB output) instead."""
+    x = np.arange(-1.0, 1.001, 0.1)
+    mean_row = np.arange(x.size * 2, dtype=float).reshape(2, x.size)
+    p = _make_synth_psth(mean_row, grp=None, x=x)
+
+    target_x = np.arange(-1.5, 1.501, 0.1)
+    new_p, matched = adjust_psth_range(target_x, p, adjust_anyway=True)
+
+    assert matched
+    np.testing.assert_allclose(new_p.x, target_x)  # stays in seconds, not ms
+    # first 5 target points (< -1.0) are outside p.x's range -> NaN
+    assert np.all(np.isnan(new_p.mean[:, :5]))
+    # last 5 target points (> 1.0) are outside p.x's range -> NaN
+    assert np.all(np.isnan(new_p.mean[:, -5:]))
+    # the overlapping region reproduces the original values exactly
+    np.testing.assert_allclose(new_p.mean[:, 5:-5], p.mean)
+
+
+def test_adjust_psth_range_adjust_anyway_matlab_bug_confirmed():
+    """Loads the real (buggy) MATLAB reference generated for the test
+    above's docstring claim, and confirms the specific symptoms describved
+    there really are present -- a regression guard on the bug description
+    itself, not a numeric-parity test (see the test above for why)."""
+    ref = loadmat(FIXDIR / "ref_population_adjust_x_anyway.mat", squeeze_me=True)
+    target_x = ref["target_x"]
+    p0_adj_x = ref["p0_adj"].item()[0].ravel()  # 'x' is the first field
+    # confirms the ms-scale bug: x is target_x*1000, not target_x
+    np.testing.assert_allclose(p0_adj_x, target_x * 1000, atol=1e-6)
+
+
+# --- combine_psth_trials.m --------------------------------------------------
+
+
+def _psth_from_matstruct(s) -> Psth:
+    return Psth(
+        x=np.asarray(s.x, dtype=float),
+        mean=np.asarray(s.mean, dtype=float),
+        sem=np.asarray(s.sem, dtype=float),
+        std=np.asarray(s.std, dtype=float),
+        numel=np.asarray(s.numel, dtype=float),
+        gname=np.atleast_1d(np.asarray(s.gname, dtype=float)),
+        gnumel=np.atleast_1d(np.asarray(s.gnumel, dtype=float)),
+        n_grp=np.asarray(s.n_grp, dtype=float),
+        rate_rsp=np.asarray(s.rate_rsp, dtype=float),
+        grp=np.atleast_1d(np.asarray(s.grp, dtype=float)),
+        grpid=np.atleast_1d(np.asarray(s.grpid, dtype=float)),
+        cmap=np.zeros((int(np.atleast_1d(s.n_grp)[0]), 3)),
+        n_color=int(np.atleast_1d(s.n_grp)[0]),
+        idx_sorted_by_num=np.arange(1, int(np.atleast_1d(s.n_grp)[0]) + 1),
+        resample_bin=int(s.resample_bin),
+    )
+
+
+def test_combine_psth_trials_matches_matlab_synthetic():
+    """Real MATLAB run (via MATLAB MCP tool) on 3 synthetic psths with
+    genuinely different x ranges/group counts/trial counts
+    (ref_population_combine_psth_trials_synth.mat) -- loaded directly from
+    the saved fixture (not reconstructed via np.arange) so the x arrays
+    are bit-identical to what MATLAB's own colon operator produced,
+    avoiding floating-point intersect fragility between independently
+    generated ranges."""
+    ref = loadmat(FIXDIR / "ref_population_combine_psth_trials_synth.mat", squeeze_me=True, struct_as_record=False)
+    synth = ref["synth"]
+    cpsth = {name: _psth_from_matstruct(getattr(synth, name)) for name in ["psthA", "psthB", "psthC"]}
+
+    x, rate_rsp, borders = combine_psth_trials(cpsth)
+
+    np.testing.assert_allclose(x, np.atleast_1d(ref["x_s"]))
+    np.testing.assert_allclose(rate_rsp, np.atleast_2d(ref["rate_rsp_s"]))
+    np.testing.assert_allclose(borders, np.atleast_1d(ref["borders_s"]))
+
+
+def test_combine_psth_trials_empty_returns_empty():
+    x, rate_rsp, borders = combine_psth_trials({})
+    assert x.size == 0
+    assert rate_rsp.shape == (0, 0)
+    assert borders.size == 0
+
+
+# --- cell2psths.m / plot_multiple_psths.m / plot_mpsths_foreach.m ----------
+
+
+def test_cell2psths_zips_names_and_skips_none():
+    p1 = _make_synth_psth(np.zeros((1, 21)), grp=None)
+    p2 = _make_synth_psth(np.zeros((1, 21)), grp=None)
+    out = cell2psths(["m1s1r1", "m2s1r1", "m3s1r1"], [p1, None, p2])
+    assert set(out.keys()) == {"m1s1r1", "m3s1r1"}
+    assert out["m1s1r1"] is p1
+    assert out["m3s1r1"] is p2
+
+
+def test_cell2psths_duplicate_name_raises():
+    p1 = _make_synth_psth(np.zeros((1, 21)), grp=None)
+    with pytest.raises(ValueError, match="redundant name"):
+        cell2psths(["m1s1r1", "m1s1r1"], [p1, p1])
+
+
+def test_cell2psths_size_mismatch_raises():
+    p1 = _make_synth_psth(np.zeros((1, 21)), grp=None)
+    with pytest.raises(ValueError, match="should match"):
+        cell2psths(["m1s1r1"], [p1, p1])
+
+
+def test_plot_multiple_psths_forwards_to_plot_mpsths():
+    import matplotlib
+
+    matplotlib.use("Agg")
+    p1 = _make_synth_psth(np.array([[1.0] * 21, [2.0] * 21]), grp=None)
+    p2 = _make_synth_psth(np.array([[3.0] * 21, [4.0] * 21]), grp=None)
+    avg_psth, psths = plot_multiple_psths([p1, p2], ["m1s1r1", "m2s1r1"])
+    assert avg_psth is not None
+    assert set(psths.keys()) == {"m1s1r1", "m2s1r1"}
+
+
+@requires_gcamp
+def test_plot_mpsths_foreach_splits_by_subject(gcamp_psths):
+    """8 real GCaMP psths, all from different mice -- splitting by
+    'subject' should produce 8 singleton groups."""
+    import matplotlib
+
+    matplotlib.use("Agg")
+    fig, axes, titles = plot_mpsths_foreach(gcamp_psths, "subject")
+    assert len(axes) == 8
+    assert len(titles) == 8
+    assert all(t.startswith("m") for t in titles)
+
+
+def test_plot_mpsths_foreach_unknown_option_raises():
+    p1 = _make_synth_psth(np.zeros((1, 21)), grp=None)
+    with pytest.raises(ValueError, match="Unknown foreach option"):
+        plot_mpsths_foreach({"m1s1r1": p1}, "bogus")
+
+
+def test_plot_mpsths_foreach_empty_returns_none():
+    assert plot_mpsths_foreach({}, "session") == (None, [], [])
+
+
+# --- remove_empty.m / plot_combined_psth_raws.m -----------------------------
+
+
+def test_remove_empty_drops_none_entries():
+    p1 = _make_synth_psth(np.zeros((1, 21)), grp=None)
+    out = remove_empty({"a": p1, "b": None, "c": p1})
+    assert set(out.keys()) == {"a", "c"}
+
+
+def test_plot_combined_psth_raws_combine_raws_false_matches_real_usage():
+    """Both real callers found (pop_DA_GCaMP_ramping.m, pop_DASensor_ramping.m)
+    always pass combine_raws=0 -- this is the branch that matters."""
+    import matplotlib
+
+    matplotlib.use("Agg")
+    x = np.arange(-1.0, 1.001, 0.1)
+    p1 = _make_synth_psth(np.zeros((1, x.size)), grp=None, x=x)
+    p1.rate_rsp = np.random.default_rng(0).normal(size=(5, x.size))
+    p2 = _make_synth_psth(np.zeros((1, x.size)), grp=None, x=x)
+    p2.rate_rsp = np.random.default_rng(1).normal(size=(3, x.size))
+
+    fig, axes = plot_combined_psth_raws({"m1s1r1": p1, "m2s1r1": p2}, combine_raws=False)
+    assert len(axes) == 2
+    assert axes[0].get_ylim() == (5, 0)
+    assert axes[1].get_ylim() == (3, 0)
+
+
+def test_plot_combined_psth_raws_combine_raws_true_smoke():
+    import matplotlib
+
+    matplotlib.use("Agg")
+    x = np.arange(-1.0, 1.001, 0.1)
+    p1 = _make_synth_psth(np.zeros((1, x.size)), grp=None, x=x)
+    p1.rate_rsp = np.zeros((4, x.size))
+    p2 = _make_synth_psth(np.zeros((1, x.size)), grp=None, x=x)
+    p2.rate_rsp = np.zeros((3, x.size))
+
+    ax = plot_combined_psth_raws({"m1s1r1": p1, "m2s1r1": p2}, combine_raws=True)
+    assert ax is not None

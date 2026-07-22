@@ -1,5 +1,5 @@
 """Tests for libbigtable/population_data.py (LoadPopulationData5Key.m,
-ReadCellDataKey.m, SaveResults.m).
+ReadCellDataKey.m, SaveResults.m, StoreResults.m).
 
 load_population_data is tested against real data
 (Z:\\km_lab\\libkm\\demo\\<mid>\\{exp_params,beh,fr_norm}.dat, 10 mice) and
@@ -16,6 +16,30 @@ are tested via round-trip against real MATLAB in both directions
 (ref_bigtable_py_roundtrip.mat: Python writes, MATLAB ReadCellDataKey
 reads back; matlab_saveresults_ref.dat: MATLAB's SaveResults writes,
 Python read_cell_data_key reads back).
+
+store_results (StoreResults.m, ONE_FILE mode only -- see CLAUDE.md's
+libbigtable scope notes for why KEY_FILES/PER_HOST aren't ported) is
+tested the same "verified both directions" way
+(ref_store_results_py_roundtrip.mat: Python writes, MATLAB
+ReadCellDataKey reads back; matlab_store_results_ref.dat: MATLAB's
+StoreResults writes, Python read_cell_data_key reads back). Two real
+things surfaced generating these fixtures, worth knowing if regenerating:
+(1) MATLAB's dlmwrite (what StoreResults.m/SaveResults.m both use to
+write the numeric row) defaults to 5-significant-digit precision -- a
+value like 100.125 round-trips through real MATLAB as 100.12. This is
+latent in already-shipped save_results fixtures too, just never
+exercised by a value with >5 significant digits; the matlab-writes
+direction's fixture here deliberately uses only short/clean decimals to
+avoid it (Python's own writer always uses full `.10g` precision, so this
+only matters for values MATLAB itself writes). (2) The live
+Z:\\km_lab\\libkm\\libbigtable\\ReadCellDataKey.m currently throws
+"Output argument nkey5 ... not assigned" when its 3rd output is
+requested (confirmed via dbstop -- looks like a line-ending quirk in
+that file, unrelated to anything ported this round) -- worked around by
+requesting only its 1st output (data) when generating the
+Python-writes-MATLAB-reads fixture; doesn't affect the port itself since
+Python's own read_cell_data_key derives nkey5 independently via
+str2unitkey5, never through that code path.
 """
 import warnings
 from pathlib import Path
@@ -24,7 +48,14 @@ import numpy as np
 import pytest
 from scipy.io import loadmat
 
-from libbigtable.population_data import EMPTY_VAL, ResultSpec, load_population_data, read_cell_data_key, save_results
+from libbigtable.population_data import (
+    EMPTY_VAL,
+    ResultSpec,
+    load_population_data,
+    read_cell_data_key,
+    save_results,
+    store_results,
+)
 
 FIXDIR = Path(__file__).parent / "fixtures"
 DEMO_ROOT = r"Z:\km_lab\libkm\demo"
@@ -177,3 +208,49 @@ def test_read_cell_data_key_empty_val_sentinel(tmp_path):
         data, nkey5, header = read_cell_data_key(fpath, ["CELL", "A", "B"], 1, False)
 
     np.testing.assert_allclose(data, [[1.5, EMPTY_VAL], [EMPTY_VAL, 3.25]])
+
+
+def test_store_results_matches_matlab_roundtrip(tmp_path):
+    """Python store_results writes; real MATLAB's ReadCellDataKey read it
+    back correctly (verified via the MATLAB MCP tool -- captured here as
+    ref_store_results_py_roundtrip.mat, generated from exactly this
+    write, using nargout=1 -- see module docstring for why)."""
+    fname = "py_store_results.dat"
+    header = ["CELL", "A", "B", "C"]
+    store_results(tmp_path, fname, "m301s1r1", header, [1.5, -2.25, 3.0])
+    store_results(tmp_path, fname, "m301s2r1", header, [np.nan, 0.1, 7.75])
+    store_results(tmp_path, fname, "m302s1r1", header, [100.125, 2.0, -3.5])
+
+    py_data, py_nkey5, py_header = read_cell_data_key(tmp_path / fname, header, 1, False)
+    ref = loadmat(FIXDIR / "ref_store_results_py_roundtrip.mat")
+
+    np.testing.assert_allclose(py_data, ref["data"], equal_nan=True)
+    np.testing.assert_array_equal(py_nkey5, [[301, 1, 1, -1, -1], [301, 2, 1, -1, -1], [302, 1, 1, -1, -1]])
+
+
+def test_read_cell_data_key_matches_matlab_storeresults():
+    """Real MATLAB's StoreResults (gSave undefined -> ONE_FILE default;
+    confirmed via grep across Z:\\km_lab\\km_internal that no real caller
+    anywhere sets gSave.type) wrote fixtures/matlab_store_results_ref.dat via:
+      StoreResults(fdir,fname,[],'m401s1r1',{'CELL','A','B','C'},[1.25 -3.5 2.0]);
+      StoreResults(fdir,fname,[],'m401s2r1',{'CELL','A','B','C'},[NaN 0.1 7.75]);
+      StoreResults(fdir,fname,[],'m402s1r1',{'CELL','A','B','C'},[12.5 6.75 -8.25]);
+    (short/clean decimals -- see module docstring re: dlmwrite's default
+    precision) -- verify Python's read_cell_data_key reads it back correctly."""
+    fpath = FIXDIR / "matlab_store_results_ref.dat"
+    data, nkey5, header = read_cell_data_key(fpath, ["CELL", "A", "B", "C"], 1, False)
+
+    np.testing.assert_allclose(data, [[1.25, -3.5, 2.0], [np.nan, 0.1, 7.75], [12.5, 6.75, -8.25]], equal_nan=True)
+    np.testing.assert_array_equal(nkey5, [[401, 1, 1, -1, -1], [401, 2, 1, -1, -1], [402, 1, 1, -1, -1]])
+
+
+def test_store_results_creates_missing_directory(tmp_path):
+    fdir = tmp_path / "new_subdir"
+    assert not fdir.exists()
+    store_results(fdir, "out.dat", "m1s1r1", ["CELL", "A"], [1.0])
+    assert (fdir / "out.dat").is_file()
+
+
+def test_store_results_key_files_mode_not_implemented(tmp_path):
+    with pytest.raises(NotImplementedError, match="ONE_FILE"):
+        store_results(tmp_path, "out.dat", "m1s1r1", ["CELL", "A"], [1.0], file_tag="tag")

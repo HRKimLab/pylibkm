@@ -72,7 +72,17 @@ def _atitle(ax, text: str, fontsize: int = 8):
     axes' main title rather than replacing it (unlike `ax.set_title`,
     which MATLAB's real `atitle` deliberately doesn't do -- functions like
     plot_barpair call both plot_bargrp's title-setting internals and their
-    own atitle lines, and real MATLAB shows all of them stacked)."""
+    own atitle lines, and real MATLAB shows all of them stacked).
+
+    Known deviation: real atitle.m conditionally merges a new fragment
+    onto the *same* line (`/`-joined) instead of starting a new stacked
+    line, whenever the combined fragment length is under its
+    MAX_CHAR_LEN=20 -- this always stacks as a new line regardless of
+    length. Not implemented -- MATLAB's exact character-count-based
+    same-line-vs-new-line branching adds real complexity for a rarely-hit
+    case (most fragments used in this codebase, e.g. "N=100, r=0.91
+    (p=1.3e-39)", already exceed 20 chars, so the merge branch rarely
+    triggers in practice)."""
     n = getattr(ax, "_atitle_n", 0)
     ax.text(0.5, 1.0 + 0.07 * (n + 1), text, transform=ax.transAxes, fontsize=fontsize, ha="center")
     ax._atitle_n = n + 1
@@ -659,7 +669,13 @@ def plot_histgrp(x, grp, edges=None, x_ref=None, *, estimator=None, ax=None):
     ax.set_xlim(xl)
     n_ol = int(np.count_nonzero((x < xl[0]) | (x > xl[1])))
 
+    # Capture and lock ylim before the median-marker triangles (plotted
+    # slightly above the tallest bar) -- confirmed against real MATLAB
+    # output that plotting them does not expand its ylim either, so
+    # matplotlib's default autoscale-on-plot must be prevented from
+    # inflating it here to match.
     yl = ax.get_ylim()
+    ax.set_ylim(yl)
     ax.plot(tot_median, yl[1] * 1.1, "v", color="k", markerfacecolor=("k" if (x_ref is not None and p_median[0] < 0.05) else "none"))
     for i_g in range(n_grp):
         mfc = cmap[i_g] if (x_ref is not None and p_median[i_g + 1] < 0.05) else "none"
@@ -688,6 +704,11 @@ def plot_histgrp(x, grp, edges=None, x_ref=None, *, estimator=None, ax=None):
         ax.text(0.5, 1.08, subtitle, transform=ax.transAxes, ha="center", fontsize=8)
 
     ax.set_ylabel("# of cases")
+    # plot_histgrp.m:198 -- avoid fractional (.5) y-tick labels on a short
+    # count range.
+    cur_yl = ax.get_ylim()
+    if cur_yl[1] <= 5:
+        ax.set_yticks(np.arange(0, int(np.ceil(cur_yl[1])) + 1))
     return n_out, center, median_x, p_diff, p_median, ax
 
 

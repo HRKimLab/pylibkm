@@ -26,7 +26,7 @@ import numpy as np
 import pytest
 from scipy.io import loadmat
 
-from libpopulation.grouping import cols2grp, grp2idx, grpstats
+from libpopulation.grouping import cols2grp, grp2idx, grpstats, is_sk_member, is_uk_member
 from libpopulation.plotting import (
     plot_bargrp,
     plot_barpair,
@@ -425,6 +425,32 @@ def test_grpstats_numel_excludes_nan():
     grp = np.array([1.0, 1.0, 2.0, 2.0])
     numel = grpstats(y, grp, "numel")
     np.testing.assert_allclose(numel, [1.0, 2.0])
+
+
+def test_is_sk_member_and_is_uk_member_match_matlab():
+    """Real MATLAB reference (ref_population_sk_uk_member.mat): is_sk_member
+    with a single-string vs. cell-array filter, is_uk_member with a
+    NaN-wildcard numeric filter and the behavior-key-matches-neuron-too
+    special case."""
+    ref = loadmat(FIXDIR / "ref_population_sk_uk_member.mat")
+    names = ["m183s14r1e3u1", "m184s18r1e2u1", "m200s1r1"]
+
+    np.testing.assert_array_equal(is_sk_member(names, "m183"), ref["bV1"].ravel().astype(bool))
+    np.testing.assert_array_equal(is_sk_member(names, ["m183", "m200"]), ref["bV2"].ravel().astype(bool))
+
+    uk = np.array([[183, 14, 1, 3, 1], [184, 18, 1, 2, 1], [200, 1, 1, -1, -1]], dtype=float)
+    filt = np.array([[183, np.nan, 1, np.nan, 1], [293, np.nan, 1, np.nan, 1]])
+    np.testing.assert_array_equal(is_uk_member(uk, filt), ref["bV3"].ravel().astype(bool))
+
+    filt2 = np.array([[200, np.nan, np.nan, -1, -1]])
+    np.testing.assert_array_equal(is_uk_member(uk, filt2), ref["bV4"].ravel().astype(bool))
+
+
+def test_is_uk_member_empty_filter_warns_and_selects_all():
+    uk = np.array([[183, 14, 1, 3, 1], [184, 18, 1, 2, 1]], dtype=float)
+    with pytest.warns(UserWarning, match="Empty unit filter"):
+        bV = is_uk_member(uk, [])
+    assert bV.all()
 
 
 def test_orthogonal_regress_recovers_exact_line():

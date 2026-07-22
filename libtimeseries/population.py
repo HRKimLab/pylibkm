@@ -11,7 +11,7 @@ from collections import Counter
 import numpy as np
 
 from .avggrp import Psth, compute_avggrp
-from .colors import get_cmap
+from .colors import get_cmap, get_parula_cmap
 from .grouping import grp2coloridx
 from .plot_timecourse import get_plot_range, image_continuous_array, mark_group_on_plot, plot_events_on_psth, plot_psma
 
@@ -120,10 +120,29 @@ def sort_psth_structs(psths: dict, name_format: str = "unitkey5"):
 def adjust_psth_range(x, psth: Psth, adjust_anyway: bool = False):
     """Port of libtimeseries/adjust_psth_range.m -- trims `psth` to the
     given x range if `psth.x` is a superset (matches MATLAB's `ismember`
-    trim). `adjust_anyway=True` needs modify_psth.m, not ported -- see
-    CLAUDE.md.
+    trim), or (if `adjust_anyway`) reindexes `psth` onto the given x grid
+    even where it isn't a superset, NaN-padding positions the original
+    `psth.x` doesn't have (port of modify_psth.m's 'adjust_x' op -- the
+    only one of its 11 ops this path needs, so no separate modify_psth
+    module; Psth's fields are static dataclass fields, not a dynamic
+    MATLAB struct, so modify_psth.m's struct/cell/double dispatch doesn't
+    apply here).
+
+    Known deviation: real MATLAB's adjust_x_anyway=true path returns
+    psth.x in MILLISECONDS, not seconds -- adjust_psth_range.m's local
+    `x` variable is overwritten to ms on line 9 (`x = round(1000*x)`,
+    for floating-point-safe comparison) and that same ms-scaled variable
+    is passed straight through to modify_psth's 'adjust_x' op, which
+    assigns it directly to ret_psth.x. This is inconsistent with every
+    other Psth in the pipeline and this project's "everything downstream
+    of compute_rate_md/compute_avggrp is in seconds" convention -- almost
+    certainly unintentional (the ms conversion further up is clearly only
+    meant for internal comparison, not to leak into the output). This
+    implements the evidently intended behavior instead: psth.x stays in
+    seconds (the original `x` argument).
     """
-    x_ms = np.round(np.asarray(x, dtype=float) * 1000)
+    x = np.asarray(x, dtype=float)
+    x_ms = np.round(x * 1000)
     xl = (x_ms.min(), x_ms.max())
     psth_x_ms = np.round(psth.x * 1000)
     psth_xl = (psth_x_ms.min(), psth_x_ms.max())
@@ -131,9 +150,10 @@ def adjust_psth_range(x, psth: Psth, adjust_anyway: bool = False):
     if x_ms.size == psth_x_ms.size and np.array_equal(x_ms, psth_x_ms):
         return psth, True
 
+    n_time_orig = psth_x_ms.size
+
     if xl[0] >= psth_xl[0] and xl[1] <= psth_xl[1]:
         keep = np.isin(psth_x_ms, x_ms)
-        n_time_orig = psth_x_ms.size
         new_psth = dataclasses.replace(psth)
         for f in dataclasses.fields(Psth):
             val = getattr(new_psth, f.name)
@@ -145,9 +165,26 @@ def adjust_psth_range(x, psth: Psth, adjust_anyway: bool = False):
     if not adjust_anyway:
         return psth, False
 
-    raise NotImplementedError(
-        "adjust_psth_range: adjust_anyway=True needs modify_psth.m, not ported (not exercised by the demo)"
-    )
+    # modify_psth.m's 'adjust_x' op: reindex every time-series field onto
+    # the target x grid, NaN-padding positions psth.x doesn't have.
+    psth_x_list = psth_x_ms.tolist()
+    idx_in_psth = {v: i for i, v in enumerate(psth_x_list)}
+    i_psth = np.array([idx_in_psth.get(v, -1) for v in x_ms.tolist()])
+    found = i_psth >= 0
+
+    new_psth = dataclasses.replace(psth)
+    for f in dataclasses.fields(Psth):
+        val = getattr(new_psth, f.name)
+        if not (isinstance(val, np.ndarray) and val.ndim >= 1 and val.shape[-1] == n_time_orig):
+            continue
+        if f.name == "x":
+            setattr(new_psth, f.name, x)
+            continue
+        new_val = np.full(val.shape[:-1] + (x_ms.size,), np.nan)
+        new_val[..., found] = val[..., i_psth[found]]
+        setattr(new_psth, f.name, new_val)
+
+    return new_psth, True
 
 
 # --- homogenize_psths.m --------------------------------------------------
@@ -164,8 +201,11 @@ def homogenize_psths(
     valid_x_crit: float = 0.5,
 ):
     """Port of libtimeseries/homogenize_psths.m (minus the `use_subgrp_psths`
-    branch, which needs nullify_psth.m -- not ported, not exercised by the
-    demo). The `ginfo` consistency check is done by grouping on
+    branch, which needs nullify_psth.m -- not ported; confirmed via a
+    real-caller search across all of Z:\\km_lab that `use_subgrp_psths` is
+    never actually set to 1 anywhere, only appearing in this function's
+    own parameter definition -- dead code in practice, not just unexercised
+    by the demo). The `ginfo` consistency check is done by grouping on
     `(n_grp, unq_grp_label tuple)` and picking the most common combination
     (Python-native `collections.Counter`), rather than replicating MATLAB's
     specific ASCII-sum hash-encoding scheme -- same behavior, different
@@ -371,6 +411,7 @@ def plot_mpsths(
     valid_x_crit: float = 0.5,
     subsample_x: int = 1,
     grp_lim: int = 10,
+    adjust_x_anyway: bool = False,
 ):
     """Port of libtimeseries/plot_mpsths.m. Statistical testing
     (test_diff/test_timediff/btw_grp_test='paired'/x_base, which MATLAB's
@@ -391,7 +432,7 @@ def plot_mpsths(
 
     if homogenize:
         psths, x, n_grp, _flist, _b_valid = homogenize_psths(
-            cpsth, x=x, n_grp=n_grp, check_ginfo=True, valid_x_crit=valid_x_crit
+            cpsth, x=x, n_grp=n_grp, adjust_x_anyway=adjust_x_anyway, check_ginfo=True, valid_x_crit=valid_x_crit
         )
     else:
         psths = cpsth
@@ -533,3 +574,214 @@ def plot_mpsth_xneuron(
 
     fig.tight_layout()
     return fig, axes_flat[:n_f], names, psth_list
+
+
+# --- remove_empty.m / cell2psths.m / combine_psth_trials.m ---------------
+
+
+def remove_empty(cpsth: dict) -> dict:
+    """Port of remove_empty.m, struct branch only -- the cell-array branch
+    has no equivalent here (Python's dict[str, Psth] representation has no
+    "empty cell" concept to drop; a caller with a list of possibly-None
+    psths should filter it directly)."""
+    return {k: v for k, v in cpsth.items() if v is not None}
+
+
+def cell2psths(names: list[str], psths: list) -> dict:
+    """Port of cell2psths.m, 1D-list case only -- MATLAB's own docstring
+    flags its 2D-table input case as lossy/order-losing, and no real
+    caller in this port ever hits it (plot_multiple_psths.m/
+    plot_mpsths_foreach.m always pass parallel 1D lists)."""
+    if len(names) != len(psths):
+        raise ValueError(f"size of psths ({len(psths)}) and names ({len(names)}) should match")
+
+    out: dict = {}
+    for name, p in zip(names, psths):
+        if p is None:
+            continue
+        if not name:
+            warnings.warn("name is empty for a psth entry. psth will not be assigned")
+            continue
+        if name in out:
+            raise ValueError(f"cell2psths: redundant name ({name}) found")
+        out[name] = p
+    return out
+
+
+def combine_psth_trials(cpsth: dict, x=None, n_grp: int | None = None, adjust_x_anyway: bool = False):
+    """Port of combine_psth_trials.m, scoped to what plot_combined_psth_raws's
+    real callers exercise -- the per-psth line-plotting branch
+    (plot_type='line' and individual_psths=1, never set by any real
+    caller found) isn't ported. Returns (x, rate_rsp, borders): the 4th
+    MATLAB output (TrTimePsth) isn't used by any real caller either.
+
+    x=None (the common case: every real caller omits it) auto-computes x
+    as the intersection of every psth's own x -- which guarantees every
+    psth trims cleanly via adjust_psth_range's ordinary (non-"anyway")
+    subset branch, since the intersection is by construction a subset of
+    each psth's x.
+    """
+    if not cpsth:
+        return np.array([]), np.zeros((0, 0)), np.array([])
+
+    _, psth_list = sort_psth_structs(cpsth)
+    psth_list = [p for p in psth_list if p is not None]
+    if not psth_list:
+        return np.array([]), np.zeros((0, 0)), np.array([])
+
+    n_psth = len(psth_list)
+
+    if x is not None:
+        x = np.asarray(x, dtype=float)
+        if x.size == 2:
+            step = psth_list[0].resample_bin / 1000
+            x = np.arange(x[0], x[1] + step / 2, step)
+        auto_x = False
+    else:
+        x = psth_list[0].x
+        auto_x = True
+
+    n_grps_psths = np.array([p.mean.shape[0] for p in psth_list], dtype=float)
+    if auto_x:
+        for p in psth_list:
+            x = np.intersect1d(x, p.x)
+
+    if n_grp is None:
+        vals, counts = np.unique(n_grps_psths, return_counts=True)
+        n_grp = vals[np.argmax(counts)]
+
+    new_psths = []
+    b_valid = np.zeros(n_psth, dtype=bool)
+    for i, p in enumerate(psth_list):
+        new_p, matched = adjust_psth_range(x, p, adjust_x_anyway)
+        new_psths.append(new_p)
+        if n_grps_psths[i] == n_grp and matched:
+            b_valid[i] = True
+
+    if not b_valid.any():
+        return np.array([]), np.zeros((0, x.size)), np.array([])
+
+    rate_rsp = np.concatenate([p.rate_rsp for p in new_psths], axis=0)
+    borders = np.cumsum([p.rate_rsp.shape[0] for p in new_psths])[:-1].astype(float)
+
+    return x, rate_rsp, borders
+
+
+# --- plot_multiple_psths.m / plot_mpsths_foreach.m ------------------------
+
+
+def plot_multiple_psths(cpsth: list, c_unitkey: list[str], **kwargs):
+    """Port of plot_multiple_psths.m: thin forwarding shim (cell2psths +
+    plot_mpsths)."""
+    psths = cell2psths(c_unitkey, cpsth)
+    return plot_mpsths(psths, **kwargs)
+
+
+def plot_mpsths_foreach(psths: dict, foreach: str, *, n_row: int | None = None, n_col: int | None = None, **kwargs):
+    """Port of plot_mpsths_foreach.m: split psths into subsets by subject
+    or session, call plot_mpsths (one overlaid average-PSTH plot per
+    subset, all sharing a single ax -- see plot_mpsths) for each."""
+    import matplotlib.pyplot as plt
+
+    from libpopulation.plotting import _atitle
+
+    if not psths:
+        return None, [], []
+
+    flist, cpsth_list = sort_psth_structs(psths)
+    ukey = str2unitkey5(flist)
+
+    if foreach in ("subject", "mid"):
+        col, prefix = 0, "m"
+    elif foreach in ("session", "sid"):
+        col, prefix = 1, "s"
+    else:
+        raise ValueError(f"Unknown foreach option: {foreach}")
+
+    unq = np.unique(ukey[:, col])
+    c_psths = []
+    c_title = []
+    for val in unq:
+        mask = ukey[:, col] == val
+        names = [n for n, m in zip(flist, mask) if m]
+        sub_psths = [p for p, m in zip(cpsth_list, mask) if m]
+        c_psths.append(cell2psths(names, sub_psths))
+        c_title.append(f"{prefix}{int(val)}")
+
+    n_f = len(c_psths)
+    if n_row is None and n_col is None:
+        n_row = n_f
+        n_col = 1
+    elif n_row is None:
+        n_row = int(np.ceil(n_f / n_col))
+    elif n_col is None:
+        n_col = int(np.ceil(n_f / n_row))
+
+    fig, axes = plt.subplots(n_row, n_col, figsize=(5 * n_col, 2.5 * n_row), squeeze=False)
+    axes_flat = axes.ravel()
+
+    for i in range(n_f):
+        plot_mpsths(c_psths[i], ax=axes_flat[i], **kwargs)
+        _atitle(axes_flat[i], c_title[i])
+
+    for ax in axes_flat[n_f:]:
+        ax.axis("off")
+
+    fig.tight_layout()
+    return fig, list(axes_flat[:n_f]), c_title
+
+
+# --- plot_combined_psth_raws.m ---------------------------------------------
+# Lives here (not plot_timecourse.py, despite plotting per-session rasters
+# via image_continuous_array) because population.py already imports from
+# plot_timecourse.py -- putting it there would be a circular import.
+
+
+def plot_combined_psth_raws(st: dict, *, combine_raws: bool = True, fig_title: str | None = None, ax=None):
+    """Port of plot_combined_psth_raws.m. Real callers found
+    (pop_DA_GCaMP_ramping.m, pop_DASensor_ramping.m) always pass
+    combine_raws=0 -- the per-session-grid branch below (image_continuous_array),
+    not this function's own default (combine_raws=1, a single combined
+    imagesc via combine_psth_trials, which has no confirmed real caller
+    of its own -- see CLAUDE.md).
+    """
+    import matplotlib.pyplot as plt
+
+    st = remove_empty(st)
+
+    if combine_raws:
+        x, comb_rsp, borders = combine_psth_trials(st)
+        if ax is None:
+            _, ax = plt.subplots()
+        im = ax.imshow(
+            comb_rsp,
+            aspect="auto",
+            extent=[x[0], x[-1], comb_rsp.shape[0] + 0.5, 0.5],
+            cmap=get_parula_cmap(),
+            interpolation="nearest",
+        )
+        # draw_refs(0, NaN, borders): x_ref=NaN skips the vline, one hline per border.
+        for b in borders:
+            ax.axhline(b + 0.5, color="k", linewidth=0.5)
+        plt.colorbar(im, ax=ax)
+        return ax
+
+    names = list(st.keys())
+    n_psth = len(names)
+    fig, axes = plt.subplots(n_psth, 1, figsize=(6, 2.5 * n_psth), squeeze=False)
+    axes_flat = list(axes[:, 0])
+    if fig_title:
+        fig.suptitle(fig_title)
+
+    for name, ax_i in zip(names, axes_flat):
+        p = st[name]
+        image_continuous_array(p.x, p.rate_rsp, None, ax=ax_i, skip_nan=True, show_colorbar=True)
+        # plot_combined_psth_raws.m overrides image_continuous_array's own
+        # (skip-nan-adjusted) ylim with the full trial count, reversed
+        # (MATLAB's axis(ax,'ij') applied after setting ylim=[0 n_trial]).
+        ax_i.set_xlim(p.x.min(), p.x.max())
+        ax_i.set_ylim(p.rate_rsp.shape[0], 0)
+        ax_i.set_ylabel(name)
+
+    fig.tight_layout()
+    return fig, axes_flat

@@ -11,15 +11,21 @@ This file provides guidance to Claude Code when working with code in this reposi
 isn't here), `plot_timecourse.m`'s non-MD sibling pipeline (`'timestamp'`,
 `'stream'`, and numeric-covariate data types), a slice of
 `libpopulation`'s multi-session/population plotting (`plot_mpsths`,
-`plot_mpsth_xneuron`, and their hard dependencies -- see `libtimeseries/population.py`
-below; see `demo/` for a worked example of all three), a slice of
-`libbigtable`'s per-session result aggregation (`LoadPopulationData5Key.m`
-and `SaveResults.m` -- see `libbigtable/` below), and a slice of
+`plot_mpsth_xneuron`, `plot_multiple_psths`, `plot_mpsths_foreach`,
+`plot_combined_psth_raws`, and their hard dependencies -- see
+`libtimeseries/population.py` below; see `demo/` for a worked example of
+the first two), a slice of
+`libbigtable`'s per-session result aggregation (`LoadPopulationData5Key.m`,
+`SaveResults.m`, `StoreResults.m`, and `LoadTuningCurves5Key.m` -- see
+`libbigtable/` below), and a slice of
 `libpopulation`'s nonparametric-stats-integrated plotting (bar/scatter/
 histogram group comparisons, xy/line tuning-curve plots -- see
-`libpopulation/` below). `libkm`'s other subsystems (the rest of
-`libpopulation`, the rest of `libbigtable`, `libff`, `libss` beyond what
-the MD pipeline needs, most of `libutil`) are not yet ported -- porting
+`libpopulation/` below). `libutil` (~150 files) has been fully surveyed
+(see "Scope" below) -- almost none of it needed porting as a separate
+module; what it *did* surface was three real MATLAB-fidelity bugs in
+already-ported plotting code, since fixed. `libkm`'s other subsystems (the
+rest of `libpopulation`, the rest of `libbigtable`, `libff`, `libss`
+beyond what the MD pipeline needs) are not yet ported -- porting
 "everything in libkm" is an explicitly staged,
 multi-round effort; check recent git history / conversation context for
 what's next before assuming a given `.m` file has no Python equivalent. If
@@ -80,14 +86,25 @@ Dependencies: numpy, scipy, matplotlib, scikit-learn (PCA), pytest.
 - `population.py` -- multi-session/population plotting (`libpopulation`'s
   `plot_mpsths.m`/`plot_mpsth_xneuron.m` and their hard dependencies):
   `str2unitkey5` (unit-name -> `[mid,sid,rid,tid,uid]` parsing),
-  `sort_psth_structs`, `adjust_psth_range`, `homogenize_psths` (x-range
-  intersection + most-common-`n_grp` selection across a `dict[str, Psth]`
-  "cPSTH"), `get_mpsths_events` (aggregates `Psth.event` across many psths
-  via nanmedian/nanstd), `set_mpsth_titles`, `plot_continuous_array` (thin
+  `sort_psth_structs`, `adjust_psth_range` (including `adjust_anyway=True`
+  -- see "Known deviations" below for a real MATLAB bug this doesn't
+  reproduce), `homogenize_psths` (x-range intersection +
+  most-common-`n_grp` selection across a `dict[str, Psth]` "cPSTH";
+  `use_subgrp_psths` still not ported -- confirmed dead code, see "Scope"),
+  `get_mpsths_events` (aggregates `Psth.event` across many psths via
+  nanmedian/nanstd), `set_mpsth_titles`, `plot_continuous_array` (thin
   wrapper reusing `plot_timecourse.py:image_continuous_array`), `plot_mpsths`
   (`plot_type` `'line'`/`'image'`, `individual_psths`, `base_lim`,
-  `event_header`), `plot_mpsth_xneuron` (`plot_type='psth'` only -- see
-  "Scope" below). MATLAB's `cPSTH` (struct-of-named-psths) is a plain
+  `event_header`, `adjust_x_anyway`), `plot_mpsth_xneuron` (`plot_type='psth'`
+  only -- see "Scope" below), `remove_empty`, `cell2psths`,
+  `combine_psth_trials` (scoped to what `plot_combined_psth_raws`'s real
+  callers exercise -- see "Scope"), `plot_multiple_psths` (thin
+  `cell2psths`+`plot_mpsths` shim), `plot_mpsths_foreach` (splits a `cPSTH`
+  by subject/session, one overlaid `plot_mpsths` call per subset),
+  `plot_combined_psth_raws` (lives here rather than `plot_timecourse.py`
+  despite using `image_continuous_array` -- `population.py` already
+  imports from `plot_timecourse.py`, so putting it there would be
+  circular). MATLAB's `cPSTH` (struct-of-named-psths) is a plain
   `dict[str, Psth]` here, same representation `psth_io.py`'s loaders
   already return. See "Scope" below for what's deliberately not ported out
   of this category, and `tests/test_population.py`/`demo/` for validation.
@@ -103,13 +120,41 @@ in/out list and design rationale.
 - `population_data.py` -- `load_population_data` (port of
   `LoadPopulationData5Key.m`, redesigned as a function -- see "Known
   deviations" below), `read_cell_data_key` (port of `ReadCellDataKey.m`,
-  an internal helper), `save_results` (port of `SaveResults.m`).
+  an internal helper), `save_results` (port of `SaveResults.m`),
+  `store_results` (port of `StoreResults.m`, `ONE_FILE` mode only -- see
+  "Scope" below for why `KEY_FILES`/`PER_HOST` aren't ported).
   `load_population_data` builds one big `PopulationData.apd` array
   (`[entity, feature]`, first 5 columns always unitkey5) across many
   per-session `.dat` result files, using `libtimeseries.population.str2unitkey5`
   for key parsing -- `libbigtable` depends on `libtimeseries` for this one
   helper, same as MATLAB's own `libbigtable` depends on `libpopulation`'s
   `str2unitkey5.m`.
+- `tuning_curves.py` -- `load_tuning_curves_5key` (port of
+  `LoadTuningCurves5Key.m`, redesigned as a function like
+  `load_population_data` -- see "Known deviations" below for a real bug
+  in the MATLAB source this deliberately doesn't reproduce). Builds
+  `TuningCurveData.cell` (MATLAB's `cTC`, a `[unit, result]` **cell**
+  array of opaque per-unit `.mat` contents -- structs or numeric arrays,
+  never interpreted) + `.unitkey` (`TCunitkey`) from **per-unit** `.mat`
+  files (one file per unit, e.g. `m27s10r1.mat`/`m27s10r1_TT4_01.mat`),
+  unlike `load_population_data`'s per-subject accumulated files. Only the
+  single-`.mat`-variable-per-result mode is ported (`TuningCurveSpec.mat_info`
+  is required) -- see "Scope" below.
+- `tabular_dataset.py` -- `load_tabular_dataset_info`/`get_datanames`/
+  `get_datanames_col` (ports of the identically-named `.m` files;
+  `trim2table.m` isn't a separate function here -- see "Scope" below).
+  `load_tabular_dataset_info` parses a lab-maintained `.tsv`/`.csv`
+  "which sessions belong to which protocol" spreadsheet into a
+  rectangular `list[list[str]]` grid (no MATLAB `table` object -- see
+  "Known deviations" below for why that's a safe simplification, not a
+  scope cut). `get_datanames` (row-oriented: tags down column 0, animal
+  ids across row 0) and `get_datanames_col` (columnar: tags across row 0,
+  animal/session ids down column 0) both resolve a data-tag search
+  (single regex string, the `'all'` keyword, or a list of tags to
+  combine) into a flat list of dataname strings (e.g. `'m27s10r1'`) plus
+  per-animal session-id groupings, reusing
+  `libtimeseries.population.str2unitkey5` the same way
+  `population_data.py`/`tuning_curves.py` do.
 
 `libpopulation/`: another separate top-level package (mirrors the MATLAB
 folder layout) -- nonparametric-stats-integrated plotting. See "Scope"
@@ -120,7 +165,12 @@ design decisions.
   grouped-column reshaper), plus internal `grp2idx`/`grpstats` helpers
   replacing MATLAB Statistics Toolbox functions of the same name (numeric
   groups only; `grpstats` supports `'mean'`/`'sem'`/`'std'`/`'numel'`/
-  `'median'`/`'gname'`/a callable).
+  `'median'`/`'gname'`/a callable). Also `is_sk_member`/`is_uk_member`
+  (real `libpopulation` files, ported here for the same
+  fits-thematically reason as `cols2grp`) -- regex-based dataname
+  filtering and NaN-wildcard unitkey5-array membership testing,
+  respectively; `is_uk_member` is used pervasively in real `km_internal`
+  population scripts for `aPD` row-filtering.
 - `stats.py` -- `test_same_dist` (nonparametric path only -- see "Scope"),
   `signrank`/`ranksum` (MATLAB-threshold-matched wrappers around
   `scipy.stats.wilcoxon`/`mannwhitneyu`), `friedman_test` (manual
@@ -188,21 +238,58 @@ design decisions.
     comparison for what's been verified to match.
 - **Part 2 of `demo_timecourse_data_analysis.m`** (multi-session population
   plotting) is **now ported** (`population.py`: `plot_mpsths`,
-  `plot_mpsth_xneuron` + hard dependencies), with the following intentionally
-  not carried over:
-  - The ~10 other `plot_mpsths`-family siblings not exercised by the demo --
-    `plot_mpsths_foreach`, `plot_mpsths_old`, `plot_mpsths_table`,
-    `plot_mpsth_xgrp`, `plot_mpsth_xneuron_trials`, `plot_mpsth_xsubject`,
-    `plot_multiple_psths`, `plot_neuron_psths`, `plot_mtimecourses`,
-    `plot_combined_psth_raws`, `plot_session_timecourse` -- deferred to a
-    future round once needed.
-  - `plot_mpsth_xneuron`'s `plot_type='both'` -- needs `plot_timecourse`'s
-    `use_this_psth` reuse path, already out of scope from the
-    `plot_timecourse.py` round.
-  - `homogenize_psths`'s `use_subgrp_psths=1` branch and `adjust_psth_range`'s
-    `adjust_x_anyway` path -- both need `nullify_psth.m`/`modify_psth.m`,
-    not ported (pure in-memory struct manipulation, no file I/O, deferred
-    like the rest of the persistence category below).
+  `plot_mpsth_xneuron`, `plot_multiple_psths`, `plot_mpsths_foreach`,
+  `plot_combined_psth_raws` + hard dependencies), with the following
+  intentionally not carried over -- a real-caller search across all of
+  `Z:\km_lab\km_internal` (not just `libkm` itself) plus full source
+  reads sorted the remaining `plot_mpsths`-family siblings into three
+  buckets:
+  - **Confirmed dead/orphaned, no real caller anywhere**: `plot_mpsths_old.m`
+    (a stale predecessor of `plot_mpsths.m`, same function name, superseded),
+    `plot_mpsth_xsubject.m` (zero real callers found, only self-referential
+    doc mentions), `plot_session_timecourse.m` (its one caller,
+    `pop_DAPhotometry.m`, lives in a `deprecated\` folder, and it operates
+    on `aPD` arrays via `evalin`, a different data model than the rest of
+    this family anyway).
+  - **Real callers, but gated on `plot_timecourse`'s `use_this_psth`
+    raster-reuse path** (already out of scope from the `plot_timecourse.py`
+    round, and a much bigger undertaking than anything else in this
+    category): `plot_mpsth_xneuron`'s `plot_type='both'` branch (1 real
+    caller, `pop_DA_Uncertainty.m:154`), `plot_mpsth_xneuron_trials.m`'s
+    `'both'` case (its one real caller, `pop_DA_Uncertainty_v2.m`, actually
+    uses the default `plot_type='psth'`, not `'both'`), `plot_mtimecourses.m`,
+    `plot_neuron_psths.m` (both real but thin usage, both bottom out in the
+    same raster machinery).
+  - **Real, active callers, deferred only for dependency-chain size**
+    (strongest next-round candidates): `plot_mpsths_table.m` (multiple
+    active `km_internal` callers, e.g. `pop_DA_GCaMP_ramping.m`,
+    `pop_HC_inactivation.m`) needs `filter_psth.m`/`filter_psth_by_n.m`/
+    `filter_psth_by_cond.m`/`filter_psth_group.m` (111/33/29/192 lines,
+    none ported -- `is_sk_member`/`is_uk_member`, now ported in
+    `libpopulation/grouping.py`, are `filter_psth.m`'s own dependencies,
+    confirmed compatible); `plot_mpsth_xgrp.m` (real callers:
+    `pop_DA_GCaMP_ramping.m`, `pop_JAWS_test.m`) needs `grp_psth_structs.m`,
+    which itself needs `unitkey2str.m` (already flagged elsewhere as a
+    trivial future addition) and `munique` (not yet investigated).
+    `plot_mxmygrp.m` is covered separately below (a different bucket --
+    it has no live reachable call path at all, not just a longer
+    dependency chain).
+  - `homogenize_psths`'s `use_subgrp_psths=1` branch -- confirmed via the
+    same real-caller search: **zero** call sites anywhere in `libkm` or
+    `km_internal` set it to 1 (only appears in parameter-default
+    definitions) -- dead code in practice, not just unexercised by the
+    demo. `nullify_psth.m` (its only real dependency, since it doesn't
+    call `modify_psth.m` at all) is trivial (~15 lines) but not worth
+    porting for a branch nobody exercises.
+  - `adjust_psth_range`'s `adjust_x_anyway` path **is now ported** (real
+    usage: `Z:\km_lab\km_internal\protocol_specific\DARamping\
+    DARMP_SPD_PLOT_SESSION.m`/`DARMP_CLOOP_SPD_PLOT_SESSION.m`, and the
+    demo via `plot_mpsths_foreach`) -- implemented directly in
+    `adjust_psth_range` (only `modify_psth.m`'s `'adjust_x'` op is needed,
+    and `Psth`'s fields are static dataclass fields, not a dynamic MATLAB
+    struct, so `modify_psth.m`'s struct/cell/double dispatch doesn't
+    apply) rather than porting a separate `modify_psth` module. Found a
+    real bug in the process -- see "Known deviations" below.
   - `print_psths_loading_info.m` -- purely a console `disp()` convenience
     that prints a reloadable MATLAB command string; no functional effect.
   - Byte-exact replication of MATLAB's `ginfo` hash-encoding scheme (ASCII-sum
@@ -273,37 +360,90 @@ design decisions.
 
 - **`libbigtable`'s per-session result aggregation** (`LoadPopulationData5Key.m` ->
   `load_population_data`, `ReadCellDataKey.m` -> `read_cell_data_key`,
-  `SaveResults.m` -> `save_results`, all in `libbigtable/population_data.py`)
-  is **now partially ported**, validated against real data
-  (`Z:\km_lab\libkm\demo\<mid>\{exp_params,beh}.dat`, 10 mice, the exact
-  config `demo_population_analysis_framework.m` itself uses -- see
-  `tests/test_bigtable.py`). Scoped to what that real data and demo
-  exercise; a lot of the ~36-file `libbigtable` category is legacy or dead
-  code (confirmed via grepping all of `Z:\km_lab` for real callers):
-  - `LoadPopulationData.m`/`LoadPopulationDataKey.m`/their `_old` variants/
-    `LoadPopulationData_dataset.m` -- superseded by the 5Key version
-    (legacy 2-4-part keys, no active non-legacy callers found anywhere).
+  `SaveResults.m` -> `save_results`, `StoreResults.m` -> `store_results`,
+  all in `libbigtable/population_data.py`) is **now partially ported**,
+  validated against real data (`Z:\km_lab\libkm\demo\<mid>\{exp_params,beh}.dat`,
+  10 mice, the exact config `demo_population_analysis_framework.m` itself
+  uses -- see `tests/test_bigtable.py`). Scoped to what that real data and
+  demo exercise; a lot of the ~36-file `libbigtable` category is legacy or
+  dead code, but not all of it -- a follow-up real-caller search across
+  `Z:\km_lab\km_internal\` (not just `libkm` itself) corrected several
+  items below that an earlier pass had wrongly called dead code purely
+  because they had no callers *inside* `libkm`:
+  - `LoadPopulationDataKey.m` (distinct from `LoadPopulationData.m`/the
+    `_old` variants/`LoadPopulationData_dataset.m`, which really are
+    dead) -- **has real active (non-deprecated) callers**
+    (`km_internal\analysis_general\common\DAOptoStim.m`,
+    `pop_DAWhisking.m`) using the legacy 4-column key
+    (`MonkID/CellID/ElectID/UnitID`) instead of `str2unitkey5`'s 5-part
+    key. Still deferred -- no real fixture data validates this specific
+    variant, and porting it would substantially duplicate
+    `load_population_data`'s logic under a different key scheme -- but
+    not because it's unused.
   - `ExtractUnitInfo.m`'s TT/FP/BlackRock electrode-naming quirk handling --
     primate-era; real current `.dat` files already match `str2unitkey5`'s
     format directly, so `load_population_data` reuses that instead of
     porting this parsing logic a second time.
   - `ReadCellDataByHeaders.m` -- only called by the legacy loaders above.
-  - `LoadTuningCurves.m`/`LoadTuningCurvesKey.m`/`LoadTuningCurves5Key.m` --
-    a separate tuning-curve-loading pipeline. `5Key` is actively used
-    elsewhere in the lab (DARamping scripts) but is commented out in the
-    one runnable demo available here and would need its own real-data
-    validation -- deferred to a future round.
-  - `StoreResults.m` -- write-side sibling to `save_results`; more complex
-    (a `global gSave` 3-mode switch: ONE_FILE/KEY_FILES/PER_HOST), no
-    confirmed real (non-doc) callers found within `libkm` itself --
-    deferred in favor of `SaveResults.m`, which has confirmed real callers
-    (`demo_timecourse_data_analysis.m`, `demo_save_SU_results.m`) and a
-    simpler API.
-  - `WriteData.m` -- has real callers elsewhere in the lab (8 total) but
-    none touch the aPD/demo pipeline validated this round -- deferred.
-  - `AppendColsToFile.m`, `addcol2datfile.m`, `add_pcd_col.m`, `save_table.m`,
-    `TC2array.m`, `LoadPopulationData_dataset.m` -- confirmed dead code (no
-    external callers found anywhere in `Z:\km_lab`).
+  - `LoadTuningCurves5Key.m` **is now ported** as `load_tuning_curves_5key`
+    (`libbigtable/tuning_curves.py`), validated against its one confirmed
+    real active caller's exact config
+    (`Z:\km_lab\km_internal\protocol_specific\DARamping\pop_DA_GCaMP_ramping.m`:
+    `TCExt='.mat'`, `TCSummary='trial_data\'`, `TCMatInfo` in
+    `{'one_time_params','params','tr','trial_data'}`) against real
+    per-unit fixture data (`Z:\UchidaLab_repos\HyungGoo\Analysis\27\
+    trial_data\`, outside `Z:\km_lab` -- the first bigtable fixture from a
+    personal repo rather than the shared demo data). Only the
+    single-`.mat`-variable-per-result mode is ported -- the text-file
+    branch (`TCMatInfo{i}` empty) and the multi-variable cell-array form
+    of `TCMatInfo{i}` are unexercised by the real caller, so not
+    representable at all (`TuningCurveSpec.mat_info` is a required
+    field). Generating the fixture surfaced a real bug in the MATLAB
+    source -- see "Known deviations" below.
+    `LoadTuningCurvesKey.m`/`LoadTuningCurves.m` (the non-5Key siblings)
+    remain deferred: diffed against `5Key`, they're functionally
+    identical except for parsing unit keys via the legacy
+    `ExtractUnitInfo.m` (TT/FP/BlackRock quirk handling, 4-column key, no
+    `rid`) instead of `str2unitkey5` -- their real callers (`DAOptoStim.m`,
+    `pop_DAWhisking.m`) use that legacy path, same reasoning as
+    `LoadPopulationDataKey.m`'s deferral above. `DistributeNeuronMap`/
+    `DistributeNeuronMap5Key`/`MatchNeuron5Key` (the real caller's next
+    two lines after `LoadTuningCurves5Key;`, merging `cTC`/`TCunitkey`
+    into `aPD`) are a distinct post-processing step, out of scope for the
+    loader itself -- same precedent as `transfer_beh_to_neurons.m` being
+    out of scope for `load_population_data`. Worth noting:
+    `DistributeNeuronMap5Key.m`'s own header literally says
+    `warning('DistributeNeuronMap 5key version is not tested.')`, and the
+    real caller actually invokes the bare `DistributeNeuronMap;` (no
+    "5Key" suffix) instead -- so even a from-source port would need to
+    exclude the untested 5Key sibling regardless.
+  - `StoreResults.m` **is now ported** as `store_results` (`ONE_FILE`
+    mode only). Correcting an earlier claim: it does have real active
+    callers, just not within `libkm` itself -- `Z:\km_lab\km_internal\
+    analysis_general\save_behavior_data.m`/`save_neuron_data.m` write the
+    exact `exp_params.dat`/`beh*.dat`/`fr*.dat` files
+    `load_population_data`/`read_cell_data_key` already read, via
+    `StoreResults`. A grep across all of `Z:\km_lab\km_internal\` found
+    **zero** `gSave.type = ` assignments anywhere, so every real call
+    site exercises the `ONE_FILE` default -- `KEY_FILES`/`PER_HOST`
+    raise `NotImplementedError` since nothing real exercises them.
+  - `WriteData.m` -- has real callers elsewhere in the lab (8 total,
+    confirmed) but none touch the aPD/demo pipeline validated this round
+    -- deferred.
+  - `AppendColsToFile.m`, `addcol2datfile.m`, `LoadPopulationData_dataset.m`
+    -- confirmed dead code (no external callers found anywhere in
+    `Z:\km_lab`). `add_pcd_col.m`/`save_table.m`/`TC2array.m`, previously
+    also called dead here, are **not** -- all three have real active
+    callers in `km_internal` (e.g. `add_pcd_col` in
+    `pop_DA_GCaMP_ramping.m`, `save_table` in several DARamping/
+    `analysis_general` scripts, `TC2array` in `DAOptoStim.m`); the actual
+    reason each stays out of scope: `add_pcd_col` is ambient-workspace
+    (`evalin`/`assignin` on the caller's `aPD`), same permanent-language-gap
+    bucket as the scalar-column-index convenience already excluded
+    elsewhere in this port; `save_table` depends on both a MATLAB `table`
+    argument and an ambient `global data` struct; `TC2array` operates on
+    `TC`, the cell-array structure only the still-deferred
+    `LoadTuningCurves*` family produces.
   - `transfer_beh_to_neurons.m` -- a post-`LoadPopulationData5Key` script
     that copies session-level columns (e.g. `ep2_`/`beh_`, keyed by
     `eid=-1,uid=-1`) onto every neuron-level row sharing the same
@@ -323,21 +463,44 @@ design decisions.
     `pd2per_animal_sb_session.m` -- aPD reshaping/pivoting helpers; several
     are ambient-workspace-coupled (`evalin('base',...)`), none exercised
     by the runnable demo -- deferred.
-  - `save_key.m`/`load_key.m` -- generic key-based `.mat` persistence,
-    asymmetric real usage (only `save_key` has real callers), a separate
-    concern from the text-file aPD framework -- deferred.
+  - `save_key.m`/`load_key.m` -- generic key-based `.mat` persistence.
+    `load_key` has zero real callers found anywhere. `save_key`'s only
+    real (uncommented) caller anywhere in `Z:\km_lab` is
+    `libtimeseries/save_psth.m` (already out of this round's scope, a
+    `libtimeseries` concern) -- not any `libbigtable`/lab-analysis
+    script; the one `km_internal` caller (`VarRew_plot_behavior.m`) has
+    all 4 call sites commented out. Deferred.
   - `ReadDataFileHeader.m`, `generate_header.m` -- small internal helpers
     only used by out-of-scope callers or unrelated modules -- deferred.
-  - `load_tabular_dataset_info.m`/`get_datanames.m`/`get_datanames_col.m`/
-    `trim2table.m` -- clean and modern, and already flagged above as a
-    dependency of the deferred "Parts 3-4 of `demo_timecourse_data_analysis.m`"
-    round; no real `.tsv` fixture exists anywhere under `Z:\km_lab` to
-    validate against, so left bundled with that round rather than
-    validated weakly here with synthetic-only MATLAB fixtures.
+  - `load_tabular_dataset_info.m`/`get_datanames.m`/`get_datanames_col.m`
+    **are now ported** (`libbigtable/tabular_dataset.py`), validated
+    against two real, messy lab spreadsheet exports (comment rows/columns,
+    `%`-excluded animal columns, inline comments, embedded soft
+    line-breaks) via the MATLAB MCP tool:
+    `Z:\UchidaLab_repos\HyungGoo\BatchFiles\training_record_batch -
+    DARamping_20200429.tsv` (row-oriented, `get_datanames`'s real caller
+    `pop_DA_GCaMP_ramping.m`'s shape) and
+    `Z:\UchidaLab_repos\Athar\BatchFiles\tD20200530.tsv` (columnar,
+    `get_datanames_col`'s real caller `pop_DARampingSU.m`'s shape).
+    `trim2table.m` isn't ported as a separate function -- it only exists
+    to reconcile MATLAB `textscan`'s per-column ragged cell-array output
+    into a rectangle, an artifact of `textscan`'s specific return shape; a
+    Python row-by-row parser produces rectangular rows directly, so its
+    logic (pad short rows to the header's column count) is folded
+    directly into `load_tabular_dataset_info`. This work still unblocks
+    the deferred "Parts 3-4 of `demo_timecourse_data_analysis.m`" round
+    (not done this round) the same as previously noted.
   - The "directory of per-unit files" branch of `LoadPopulationData5Key.m`
-    (glob `*.ext`, one row per file, unitkey from filename) -- a real,
-    legitimate branch, but no real per-unit-file directory exists as test
-    data this round -- deferred until available. `load_population_data`
+    (lines ~242-330 of that file specifically, not `LoadPopulationData.m`;
+    triggered when `ResultsSummary{iR}` is a directory path: globs
+    `*.ext` and calls `ExtractUnitInfo` per matching file) -- a real,
+    legitimate branch. Real per-unit test data exists (same
+    `Z:\UchidaLab_repos\HyungGoo\Analysis\27\trial_data\` directory as
+    `LoadTuningCurves5Key`'s fixture above) but lives outside `Z:\km_lab`,
+    and porting it faithfully means also porting `ExtractUnitInfo.m`'s
+    legacy TT/FP/BlackRock filename-parsing regex chain a second time
+    (the two already-ported branches avoid this by reusing
+    `str2unitkey5` instead) -- still deferred. `load_population_data`
     supports only the two branches the real demo exercises: one
     accumulated file per subject (relative filename resolved via
     `analysis_root`, or an explicit per-subject path list) and a single
@@ -367,7 +530,14 @@ design decisions.
     clean scipy equivalent (`multcompare`'s multiple-comparison
     correction especially), and not the default anywhere. Raises
     `NotImplementedError` with a clear message instead of silently doing
-    something different.
+    something different. Correcting an earlier claim here: a real-caller
+    search across all of `Z:\km_lab\km_internal` found exactly one real
+    caller that reaches this branch
+    (`Z:\km_lab\km_internal\analysis_general\common\
+    plot_teleport_bet_tracks_w_diff_rewards.m:36`,
+    `plot_bargrp(...,'test_type','par')`) -- not literally zero, but still
+    thin enough (1 site) that the Statistics-Toolbox-parity effort isn't
+    worth it yet.
   - The ~50-file `libpopulation` directory is overwhelmingly dead/legacy
     code (confirmed via subtree-wide grep by two research agents):
     `plot_matrix09.m`, `plotmatrix_ext.m`, `plot_outcome_grp.m`,
@@ -390,14 +560,22 @@ design decisions.
   - `grp2cols.m` (distinct from `cols2grp.m`), `mgrp2idx.m` (only needed
     by out-of-scope `plot_mxmygrp*`), `num2bingrp.m` (filename/function
     mismatch -- defines `num2bin`, unused either way),
-    `normalize_by_grp.m`, `is_sk_member.m`/`is_uk_member.m` -- real
-    callers exist but none are dependencies of this round's in-scope
-    functions -- deferred.
+    `normalize_by_grp.m` -- real callers exist but none are dependencies
+    of any in-scope function -- deferred. `is_sk_member.m`/`is_uk_member.m`
+    **are now ported** (`libpopulation/grouping.py`) -- see the
+    `libtimeseries/population.py` round above for why (real,
+    pervasively-used `is_uk_member` callers found across `km_internal`).
   - `plot_multiple_xmyerr.m` -- zero callers anywhere, dead.
   - `plot_mxmygrp.m` -- a real MATLAB dependency of `plot_timecourseMD.m`/
     `plot_timecourse.m`, but not wired into the current Python port
     (`plot_timecourse.py` has no equivalent call) and not exercised by
-    either `libpopulation` demo -- flagged for a future round.
+    either `libpopulation` demo. Confirmed via direct reads of every call
+    site (during the `population.py` round above): its one real caller
+    inside `libkm` is gated behind the unported `stream_2D` raster mode,
+    and its one `km_internal` caller (`plot_vr_behavior.m:204`) is
+    commented out -- no live reachable call path today, so porting it
+    alone (it's a small, simple function) wouldn't unlock any real
+    workflow. Still flagged for a future round alongside `stream_2D`.
   - `gname2legend.m` -- confirmed to contain wrong/copy-pasted content
     (a duplicate of `plot_mxmygrp.m`'s code under the wrong function
     name), not a real implementation; verified directly it is **not**
@@ -406,6 +584,60 @@ design decisions.
   - `draw_errorbar.m`'s `'patch_tp'` mode (a transparent-vs-opaque
     cosmetic variant of `'patch'`) -- not exercised by either demo,
     deferred.
+
+- **`libutil`** (`Z:\km_lab\libkm\libutil\`, ~150 files) has been fully
+  surveyed via three parallel research passes, each cross-referencing real
+  call-sites against every already-ported function. **No new Python
+  module was needed.** Unlike `libbigtable`/`libpopulation`, this
+  directory is overwhelmingly either confirmed dead code, MATLAB
+  figure/axis-layout cosmetics matplotlib doesn't need (same bucket as
+  `split_axes.m`/`mark_group_on_plot.m`), a permanent language-level gap
+  (`process_varargin.m`-style `evalin`/`assignin`/`inputname`
+  metaprogramming -- `struct2var.m`, `var2struct.m`), or a MATLAB-`table`-
+  consuming cluster (`filter_table*.m`, `flag_table*.m`, `group_table.m`,
+  `table2uitable.m`, `ordercell_noerr.m`/`orderfields_noerr.m`/
+  `ordertablecol_noerr.m`) that would force the declined `pandas`
+  dependency -- confirmed to have **zero real callers in scope**, so that
+  question never actually comes up. The small NaN-aware helpers that
+  *are* real dependencies of already-ported code (`nonnans`, `nunique`,
+  `nonnan_unique`, `nnum`, `nfields`, `nnan`, `nanzscore`, `nansem`,
+  `minmax`) are all already correctly inlined as ordinary NumPy
+  expressions throughout `libtimeseries`/`libpopulation` -- not extracted
+  into a named module since nothing needs them as a reusable API; doing
+  so now would be an unforced abstraction. `unitkey2str.m` (a clean
+  inverse of the already-ported `str2unitkey5`) is real but has no live
+  caller in the ported subset (`asave_psth.m`'s numeric-key path is
+  bypassed by `psth_io.py:save_psth`'s string-only API) -- noted as a
+  trivial future addition, not ported now. `str2unitkey3.m`/
+  `str2unitkey4.m`/`hex2rgb.m`/`pick_alpha.m`/`get_analysis_fpath.m`/
+  `dir_fp.m`/`table2ginfo.m` and most of the position/size/tick-cosmetics
+  cluster (`shrinkfig`, `resizefig`, `rescale_axes`, `linkaxes*`,
+  `position_legend`, `colorbar_small`, etc.) are confirmed dead code.
+  `ginfo2grp.m`/`superimpose_axes.m`/`set_equal.m`/`set_two_ticks.m` are
+  real but tied to already-excluded code paths (table-as-`grp`,
+  `roc==2`/`pBaseDiff` overlays, `plot_mpsth_xneuron`'s unexercised
+  `'attach'` axis mode). What this survey *did* surface -- worth doing,
+  and done -- were three concrete MATLAB-fidelity bugs in already-ported
+  plotting code, found by reading `draw_refs.m`/`atitle.m` directly rather
+  than trusting the earlier inline approximations (each documented inline
+  at its fix): `plot_psma` (`plot_timecourse.py`) was drawing an extra
+  horizontal reference line real MATLAB never draws (`draw_refs.m`'s
+  `y_ref=NaN` branch skips it -- the reference line is drawn by the
+  `plot_timecourse.m` orchestrator, not `plot_psma.m` itself, and only the
+  vline); `plot_raster_array` (`plot_timecourse.py`) was missing a
+  `y=n_trial` boundary hline `draw_refs(0, 0, n_trial, ax)` does draw;
+  `plot_histgrp` (`libpopulation/plotting.py`) was missing MATLAB's
+  short-range (`yl(2)<=5`) integer-y-tick forcing that avoids fractional
+  `.5` tick labels. See "Known deviations" below for the one genuine
+  (not-fixed) deviation this survey also surfaced, in `_atitle`. A fourth
+  bug in the same `plot_histgrp` fix surfaced only once these three fixes
+  were pinned down with real MATLAB-run-and-compare tests (see "Testing /
+  MATLAB parity" below) rather than visual inspection alone: matplotlib's
+  default autoscale-on-`plot()` was inflating `ylim` beyond the tallest bar
+  when the median-marker triangles were plotted just above it, which real
+  MATLAB's own output does not do -- fixed by capturing `ax.get_ylim()`
+  and calling `ax.set_ylim(yl)` right before those triangle plots to lock
+  the range first.
 
 ## Known deviations from the MATLAB source (intentional)
 
@@ -432,6 +664,41 @@ couple of apparent bugs. Where found, this port implements the evidently
   instead uses the evidently intended margin: the kernel half-width (150
   samples, shared by both the `'psp'` and `'gauss'` kernels) as
   `off_win_len` when `win_len` is a string.
+- `LoadTuningCurves5Key.m`'s final `cTC = cTC(iSortRow,:)` can index past
+  the end of `cTC`. Real MATLAB grows `TCunitkey` unconditionally (one row
+  per newly-seen unit key) but only grows the `cTC` cell array via
+  explicit index assignment, which only happens when a requested
+  `TCMatInfo` variable is actually found in that unit's file -- so if the
+  highest-processing-order-index row never gets a successful match (e.g.
+  its file is a per-electrode `_TT#_##`-suffixed file containing only
+  `neuron_data`), `cTC` ends up with fewer rows than `TCunitkey`.
+  Reproduced against real data (MonkOfInterest=27, sessions 10-16,
+  `Z:\UchidaLab_repos\HyungGoo\Analysis\27\trial_data\`): crashes with
+  "Index in position 1 exceeds array bounds. Index must not exceed 19"
+  (`TCunitkey` had 23 rows). `load_tuning_curves_5key` instead keeps
+  `cell`/`unitkey` always the same length, leaving unmatched entries as
+  `None` -- see its docstring.
+- `adjust_psth_range.m`'s `adjust_anyway=true` path returns `psth.x` in
+  **milliseconds**, not seconds, and the reindexing itself is broken as a
+  result. `adjust_psth_range.m`'s own local `x` variable is overwritten
+  to ms on line 9 (`x = round(1000*x)`, evidently meant only for
+  internal floating-point-safe comparison) and that same ms-scaled value
+  is passed straight through to `modify_psth.m`'s `'adjust_x'` op as its
+  `p1` argument, which both assigns it directly to `ret_psth.x` *and*
+  uses it in `ismember(p1, psth.x)` against the **original, still-seconds**
+  `psth.x` -- an unintentional scale mismatch, not just a mislabeled
+  output. Reproduced against real data
+  (`Z:\km_lab\libkm\libtimeseries\GCaMP_TrialOn.mat`, target x extended
+  well beyond the psth's own range): the real reindexed `mean` comes back
+  almost **entirely NaN**, except for a tiny coincidental cluster of
+  matches near `x=0` (where small ms-scale and seconds-scale numbers can
+  numerically coincide) -- clearly not the intended "expand the psth,
+  NaN-pad only the genuinely-missing edges" behavior the parameter's own
+  MATLAB doc comment describes. `adjust_psth_range`'s `adjust_anyway=True`
+  path instead implements that intended behavior: `psth.x` stays in
+  seconds (the original `x` argument), and every time-series field is
+  reindexed via an exact (unscaled) lookup into the original `psth.x`,
+  NaN-padding only target positions the original genuinely doesn't have.
 
 If you find another MATLAB oddity while extending this port, apply the same
 standard: implement the intended behavior, leave a comment explaining the
@@ -460,6 +727,52 @@ but worth knowing before touching `population_data.py`):
   only emits the `warnings.warn` MATLAB also does at that point; the
   `keyboard` pause is an interactive-debugging artifact, not something to
   replicate.
+- `LoadTuningCurves5Key.m` is also a MATLAB script, `eval()`-injecting
+  `TC<name>` column-index variables the same way `LoadPopulationData5Key.m`
+  does -- `load_tuning_curves_5key` follows the same `TuningCurveSpec`-list
+  + `TuningCurveData.col: dict[str, int]` treatment as `load_population_data`/
+  `ResultSpec`/`PopulationData.col`. `TuningCurveData.cell` entries are
+  left **opaque**: whatever `scipy.io.loadmat(..., struct_as_record=False)`
+  returns for that `.mat` variable (a `mat_struct` for a MATLAB struct, an
+  `ndarray` for a numeric array) is stored as-is, matching MATLAB's own
+  `cTC{iRow,iR} = tmp.(TCMatInfo{iR})` (a plain assignment, never
+  interpreting the struct's own fields) -- same precedent as `ginfo`/
+  `Psth.event` being passed through best-effort elsewhere in this port.
+- `load_tabular_dataset_info.m` declares 4 outputs (`[cD, tD, cTag, tTag]`)
+  but only ever assigns the first two (`cD`, a cell array; `tD`, a MATLAB
+  `table` built from `cD`) -- `cTag`/`tTag` are never assigned anywhere in
+  the function body and would error "not assigned" if a caller requested
+  them. Both real callers found request only 1-2 outputs, and in every
+  case traced through actually end up using `cD` (the cell array), not
+  `tD` -- confirmed empirically: `pop_DA_GCaMP_ramping.m`'s
+  `tD = load_tabular_dataset_info(...)` (1 output) binds MATLAB's *first*
+  declared output to that local variable regardless of its name, so
+  despite being called `tD` it's actually `cD`
+  (`class(tD) == 'cell'`, verified via the MATLAB MCP tool);
+  `pop_DARampingSU.m`'s `[cD, tD] = load_tabular_dataset_info(...)` (2
+  outputs) explicitly uses `cD` for every subsequent
+  `get_datanames_col(cD, ...)` call. Since no real caller ever constructs
+  or passes an actual `table` into `get_datanames`/`get_datanames_col`,
+  those functions' `istable(tD)` branches are dead code in practice --
+  `load_tabular_dataset_info` returns the cell-array grid directly
+  (`list[list[str]]`, no `table`/`cTag`/`tTag`, no pandas dependency), and
+  `get_datanames`/`get_datanames_col` skip the `istable` branch entirely.
+- `get_datanames`/`get_datanames_col`'s list-of-tags combine branch (e.g.
+  `get_datanames(grid, ['VR_DAY1', 'VR_DAY2'])`) only computes `dnames` in
+  real MATLAB -- `mids`/`sids` stay at their initial empty values
+  regardless of what the individual per-tag sub-calls found. Confirmed by
+  reading the source (the branch `return`s immediately after the
+  `dnames` concatenation, before the `mids`/`sids` computation later in
+  the function ever runs). Not a bug, replicated exactly -- don't "fix"
+  this to aggregate mids/sids across the list, that would be a real
+  behavior change from MATLAB.
+- MATLAB's `dnames(:)'` (used in both functions to flatten a matched
+  submatrix into a row vector) is **column-major**, not row-major --
+  easy to get backwards. Caught via exact byte-for-byte comparison
+  against MATLAB's own printed dataname order for `get_datanames(cD,
+  'all')`, not just count-matching -- a first implementation attempt
+  produced the right *set* and *count* of datanames but the wrong order,
+  which a count-only or set-only test would have missed entirely.
 
 **`libpopulation`-specific deviations**:
 - **`signrank`/`ranksum` exact-vs-approximate thresholds**: real MATLAB's
@@ -503,7 +816,16 @@ but worth knowing before touching `population_data.py`):
   `ax.set_title(...)` a second time on an axes another in-scope function
   already titled, or the first line disappears (a real bug caught during
   visual comparison -- `plot_barpair` was overwriting
-  `plot_bargrp`'s "N=..., pD=..." title).
+  `plot_bargrp`'s "N=..., pD=..." title). One remaining known deviation
+  from `atitle.m`'s exact behavior (confirmed by reading `atitle.m`
+  directly during the `libutil` survey, not fixed): real MATLAB
+  conditionally **merges** a new fragment onto the *same* line
+  (`/`-joined) instead of starting a new stacked line, whenever the
+  combined fragment length is under its `MAX_CHAR_LEN=20` --
+  `_atitle` always stacks as a new line regardless of length. Not
+  implemented -- the exact character-count-based branching adds real
+  complexity for a rarely-hit case (most fragments used in this codebase
+  already exceed 20 chars, e.g. `"N=100, r=0.91 (p=1.3e-39)"`).
 - **The `evalin('base'/'caller', 'aPD(:,N)'/'pcd_colname{N}')`
   scalar-column-index convenience** (pass `x=5` meaning "column 5 of the
   workspace's `aPD`") and **`inputname()`-based axis auto-labeling** --
@@ -639,6 +961,76 @@ real MATLAB in both directions (`ref_bigtable_py_roundtrip.mat`: Python
 `read_cell_data_key` reads back) -- same
 verified-both-directions pattern as `psth_io.py`'s persistence tests.
 
+`tests/test_bigtable_tuning_curves.py` (`libbigtable/tuning_curves.py`'s
+tests, kept separate from `test_bigtable.py` matching the module split)
+checks `load_tuning_curves_5key` against real per-unit `.mat` data
+(`Z:\UchidaLab_repos\HyungGoo\Analysis\27\trial_data\`, mouse 27,
+sessions 10-16, 23 real files) and a MATLAB-computed reference
+(`ref_tuning_curves_5key.mat`) generated by running the real
+`LoadTuningCurves5Key.m` via the MATLAB MCP tool with its one confirmed
+real caller's exact config. This is the first `libbigtable` fixture
+sourced from outside `Z:\km_lab` (a personal repo instead of the shared
+demo data) -- gated behind a `requires_data` skip marker mirroring
+`test_bigtable.py`'s `requires_demo_data`, in case that path isn't
+reachable in some environment. Running the real function this way is
+what surfaced the `cTC`-undergrowth bug documented in "Known deviations"
+above -- worth remembering the general lesson from the `libbigtable`
+round before it (`ref_bigtable_population.mat`'s `transfer_beh_to_neurons`
+capture-timing bug): running the *actual* real MATLAB source function
+against real data, not just reasoning about it from reading the code,
+keeps finding real bugs that reading alone misses. Since `TCunitkey` is
+reassigned to its sorted form *before* the crashing line, and MATLAB
+scripts share the calling workspace, the fixture could still be captured
+by letting the crash happen and reading `TCunitkey`/`cTC` back out of the
+workspace afterward, rather than needing to avoid the crash entirely.
+
+`tests/test_bigtable_tabular_dataset.py` (`libbigtable/tabular_dataset.py`'s
+tests) checks `load_tabular_dataset_info`/`get_datanames`/`get_datanames_col`
+against two real, messy lab spreadsheet exports (`ref_tabular_dataset_daramping.mat`:
+row-oriented, `Z:\UchidaLab_repos\HyungGoo\BatchFiles\training_record_batch -
+DARamping_20200429.tsv`, 34x33 after row/column elimination;
+`ref_tabular_dataset_col.mat`: columnar,
+`Z:\UchidaLab_repos\Athar\BatchFiles\tD20200530.tsv`, 132x10), each gated
+behind its own `requires_*` skip marker. Both fixtures were generated by
+calling the real MATLAB functions with exactly the output count each real
+caller actually uses (1 output for `load_tabular_dataset_info`, confirming
+via `class(tD)` that it's really the cell array `cD`, not a `table` --
+see "Known deviations" above). Building this test caught a real, easy
+column-major-vs-row-major flattening bug in the first implementation
+attempt (see "Known deviations" above) -- caught specifically because the
+test asserts on the *exact* dataname list (matched byte-for-byte against
+MATLAB's own printed order), not just the count or set of datanames,
+which a looser assertion would have let slip through.
+
+`tests/test_population.py` also covers the `adjust_x_anyway`/
+`combine_psth_trials`/`is_sk_member`/`is_uk_member`/`cell2psths`/
+`plot_multiple_psths`/`plot_mpsths_foreach`/`plot_combined_psth_raws`
+round added to `population.py`. `combine_psth_trials` needed its own
+synthetic fixture (`ref_population_combine_psth_trials_synth.mat`,
+3 psths with genuinely different x ranges/group/trial counts) rather than
+the real `GCaMP_TrialOn.mat` psths -- those turned out to have empty
+`rate_rsp` (a saved population-summary file naturally drops raw per-trial
+traces to save space), useless for testing the trial-stacking logic. The
+fixture is loaded directly from the `.mat` file into `Psth` objects
+(`_psth_from_matstruct`) rather than reconstructed via `np.arange`,
+specifically to avoid floating-point `intersect`/`ismember` fragility --
+confirmed empirically that MATLAB's own colon-operator-generated ranges
+for two independently-specified x windows don't intersect cleanly at
+every mathematically-expected point (tiny floating-point differences
+between separately-constructed ranges), so reconstructing the same
+ranges independently in Python risked a different (still both bit-valid)
+intersection result. `adjust_x_anyway`'s NaN-padding case is verified
+against hand-computed expected values instead of a MATLAB reference, for
+the reason given in "Known deviations" above (the real MATLAB output for
+that case is the very bug being fixed, not a valid target) -- a second
+test (`test_adjust_psth_range_adjust_anyway_matlab_bug_confirmed`) does
+load the real (buggy) MATLAB reference
+(`ref_population_adjust_x_anyway.mat`) as a regression guard confirming
+the bug's specific symptom (ms-scaled `x`) is what was actually observed,
+not just theorized. `is_sk_member`/`is_uk_member` (tested in
+`tests/test_population_plots.py`, since they now live in
+`libpopulation/grouping.py`) use `ref_population_sk_uk_member.mat`.
+
 `tests/test_population_plots.py` (`libpopulation`'s tests) checks Group A
 (`plotting.py`) and Group B (`xy_plots.py`) numeric outputs (r/p/N/slope/
 intercept, `grp_means`/`grp_sem`, `pDiff`/`pPair`, `mc_sig`) against two
@@ -670,6 +1062,36 @@ different between two runs from unrelated rendering/color choices even
 when the underlying numbers are identical -- always re-verify with a
 direct fixture-based numeric assertion (as here) rather than trusting a
 visual impression alone when the two look different at a glance.
+
+`tests/test_libutil_drawrefs.py` covers the three `draw_refs.m`/ytick
+fidelity fixes found during the `libutil` scoping round (see the "Scope"
+bullet above): `plot_raster_array`'s `x=0`/`y=n_trial` reference lines,
+`plot_histgrp`'s short-range integer y-ticks, and `plot_timecourse`'s psma
+axis drawing only the vline (not an extra hline) via the orchestrator's
+own `draw_refs(0, 0, NaN, ax_psth)` call. Unlike the rest of
+`plot_timecourse.py`'s plotting layer (no numeric return value to assert
+against, validated only visually per the note above), these three are
+specifically about *which reference lines/ticks get drawn* -- a property
+directly inspectable via matplotlib's `Axes.lines`/`get_yticks()`, so this
+file asserts on that directly rather than falling back to visual
+comparison: an hline/vline is distinguished from a regular data line by
+its blended transform (`ln.get_transform() == ax.get_yaxis_transform()`
+for an hline, `ax.get_xaxis_transform()` for a vline), confirmed
+empirically before relying on it. Fixtures (`ref_libutil_drawrefs.mat`)
+are genuinely random (`rng`-seeded in MATLAB, not hand-picked or
+real-session data) run through the real `plot_raster_array.m`/
+`plot_histgrp.m`/`plot_timecourse.m` via the MATLAB MCP tool, with the
+reference-line/tick ground truth captured via `findobj(ax,'tag','ref')`
+and `get(gca,'ytick')` rather than eyeballed off a rendered PNG. Building
+this test surfaced two real issues beyond the three fixes it set out to
+check: the `plot_histgrp` ylim-autoscale mismatch noted in the "Scope"
+bullet above (an actual MATLAB-fidelity bug, only caught because the test
+asserted on `get_yticks()` numerically instead of a visual pass/fail), and
+a test-isolation bug in this file itself -- `plot_histgrp`'s
+`ax = ax or plt.gca()` MATLAB-style fallback was silently reusing a stale
+figure left open by an earlier test in the same file, fixed by passing an
+explicit freshly-created `ax` plus a module-level `autouse=True`
+`plt.close("all")` fixture as a general safeguard.
 
 To regenerate fixtures after changing the MATLAB-facing math, re-run the
 MATLAB snippets that produced `tests/fixtures/*.mat` (see this session's

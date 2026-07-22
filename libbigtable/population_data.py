@@ -301,6 +301,31 @@ def load_population_data(
     return PopulationData(apd=apd, colname=colname, col=col, col2res=np.array(col2res, dtype=int))
 
 
+def _write_result_row(
+    fpath: Path,
+    header: list[str],
+    key_value: str | None,
+    row: np.ndarray,
+    append: bool,
+) -> None:
+    """Shared low-level writer for save_results/store_results: write the
+    tab-delimited header (once, unless overwriting) then one data row,
+    optionally prefixed with a unitkey value."""
+    file_exists = fpath.is_file()
+    print_header = bool(header) and (not file_exists or not append)
+    mode = "a" if append else "w"
+
+    if print_header or key_value is not None:
+        with open(fpath, mode, newline="") as f:
+            if print_header:
+                f.write("\t".join(header) + "\r\n")
+            if key_value is not None:
+                f.write(f"{key_value}\t")
+
+    with open(fpath, "a", newline="") as f:
+        f.write("\t".join(f"{v:.10g}" for v in row) + "\r\n")
+
+
 def save_results(
     fpath: str | Path,
     unitkey: str | list[str] | None,
@@ -340,16 +365,49 @@ def save_results(
     if header and data.shape[1] != expected:
         raise ValueError(f"data size ({data.shape[1]}) does not match header size ({expected})")
 
-    file_exists = fpath.is_file()
-    print_header = bool(header) and (not file_exists or not append)
-    mode = "a" if append else "w"
+    _write_result_row(fpath, header, single_key if b_save_unitkey else None, data[0, :], append)
 
-    if print_header or b_save_unitkey:
-        with open(fpath, mode, newline="") as f:
-            if print_header:
-                f.write("\t".join(header) + "\r\n")
-            if b_save_unitkey:
-                f.write(f"{single_key}\t")
 
-    with open(fpath, "a", newline="") as f:
-        f.write("\t".join(f"{v:.10g}" for v in data[0, :]) + "\r\n")
+def store_results(
+    fdir: str | Path,
+    fname: str,
+    unitkey: str,
+    header: list[str],
+    data: np.ndarray,
+    file_tag: str | None = None,
+) -> None:
+    """Port of StoreResults.m, ONE_FILE mode only. Appends one
+    tab-delimited unitkey+data row to fdir/fname (creating fdir and
+    writing the header if the file doesn't exist yet).
+
+    StoreResults.m gates its behavior on a global gSave.type switch
+    (ONE_FILE/KEY_FILES/PER_HOST); a grep across all of Z:\\km_lab found
+    zero real callers anywhere that ever set gSave.type, so every real
+    call site exercises the ONE_FILE default -- KEY_FILES/PER_HOST are
+    not implemented (file_tag, which only matters for KEY_FILES, raises
+    NotImplementedError if given non-None).
+    """
+    if file_tag is not None:
+        raise NotImplementedError(
+            "store_results only implements StoreResults.m's ONE_FILE mode "
+            "(file_tag is unused there) -- KEY_FILES/PER_HOST modes are not "
+            "ported since no real caller anywhere in the lab sets gSave.type "
+            "to select them"
+        )
+
+    fdir = Path(fdir)
+    fdir.mkdir(parents=True, exist_ok=True)
+    fpath = fdir / fname
+
+    row = np.atleast_1d(np.asarray(data, dtype=float)).ravel()
+    header = list(header) if header else []
+    if not header or header[0] not in _UNITKEY_MARKERS:
+        header = ["CELL"] + header
+
+    expected = len(header) - 1
+    if row.shape[0] != expected:
+        raise ValueError(f"data size ({row.shape[0]}) does not match header size ({expected})")
+
+    # ONE_FILE mode always appends (fopen_option='a' unconditionally in
+    # StoreResults.m); the header is only (re)written when the file is new.
+    _write_result_row(fpath, header, unitkey, row, append=True)

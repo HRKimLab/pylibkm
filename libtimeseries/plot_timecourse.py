@@ -75,7 +75,7 @@ def get_plot_range(psth: Psth, adj_xl: bool = True):
 def image_continuous_array(
     x,
     array_resp,
-    grp_idx,
+    grp_idx=None,
     *,
     ax=None,
     cmap=None,
@@ -89,6 +89,11 @@ def image_continuous_array(
 
     Only the 1D-x (time) branch -- the per-trial-x branch is `assert(0, ...)`
     (unimplemented) in the MATLAB source itself.
+
+    grp_idx=None matches MATLAB's own default (`grp_idx = ones([size(array_resp,1) 1])`
+    when not given) -- every trial in a single group, no group-boundary
+    split lines. Needed for real usage: plot_combined_psth_raws's
+    combine_raws=0 branch calls this without a grp_idx.
     """
     import matplotlib.pyplot as plt
 
@@ -96,8 +101,11 @@ def image_continuous_array(
         _, ax = plt.subplots()
 
     array_resp = np.asarray(array_resp, dtype=float)
-    grp_idx = np.asarray(grp_idx, dtype=float).ravel()
     n_trial = array_resp.shape[0]
+    if grp_idx is None:
+        grp_idx = np.ones(n_trial, dtype=float)
+    else:
+        grp_idx = np.asarray(grp_idx, dtype=float).ravel()
 
     if cmap is None:
         ginfo = grp2coloridx(grp_idx, grp_lim)
@@ -199,7 +207,10 @@ def plot_raster_array(x, array_resp, grp_idx, *, skip_nan: bool = False, ax=None
         ax.plot(x[resp_idx], np.full(resp_idx.size, row_idx), ".", color=color, markersize=marker_size)
         row_idx += 1
 
+    # plot_raster_array.m:80 calls draw_refs(0, 0, n_trial, ax) -- both the
+    # x=0 vline and a y=n_trial hline boundary marker.
     ax.axvline(0, color="k", linestyle=":", linewidth=0.5)
+    ax.axhline(n_trial, color="k", linestyle=":", linewidth=0.5)
     if row_idx > 1:
         ax.set_ylim(row_idx - 0.5, 0.5)
         ax.set_xlim(x[0], x[-1])
@@ -421,8 +432,11 @@ def plot_psma(
             yl = (min(yl[0], cur_yl[0]), max(yl[1], cur_yl[1]))
         ax.set_ylim(yl)
 
+    # plot_timecourse.m's orchestrator draws this via draw_refs(0, 0, NaN,
+    # ax_psth) -- x_ref=0 (vline, below) but y_ref=NaN, which draw_refs.m's
+    # own is_arg('y_ref') && all(isnan(y_ref)) branch explicitly skips. No
+    # hline is ever drawn here in real MATLAB; don't add one back.
     ax.axvline(0, color="k", linestyle=":", linewidth=0.5)
-    ax.axhline(0, color="k", linestyle=":", linewidth=0.5)
 
     if event is not None and event_header is not None and trigger is not None:
         # single-session: caller supplies raw event/trigger arrays directly.

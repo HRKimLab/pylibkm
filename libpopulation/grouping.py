@@ -3,7 +3,12 @@
 # direct scipy/numpy equivalent) -- see CLAUDE.md. Also cols2grp.m (a
 # libutil.m function, not libpopulation, but a hard dependency of
 # plot_bargrp/plot_barpair and used directly by demo_population_analysis_functions.m).
+# is_sk_member.m/is_uk_member.m are real libpopulation files too, ported
+# here for the same reason -- see CLAUDE.md.
 from __future__ import annotations
+
+import re
+import warnings
 
 import numpy as np
 
@@ -102,3 +107,65 @@ def grpstats(y, grp, stat):
         else:
             raise ValueError(f"Unknown grpstats statistic: {stat!r}")
     return out
+
+
+def is_sk_member(unitnames: list[str], sk_filter: str | list[str]) -> np.ndarray:
+    """Port of libpopulation/is_sk_member.m: test whether each string
+    unitname matches a regex filter. sk_filter may be a single pattern
+    (searched against every name) or a list of patterns (a name matches
+    if any pattern matches it)."""
+    if isinstance(sk_filter, str):
+        return np.array([bool(re.search(sk_filter, name)) for name in unitnames])
+    return np.array([any(re.search(pat, name) for pat in sk_filter) for name in unitnames])
+
+
+def _is_numeric_array_like(x) -> bool:
+    if isinstance(x, np.ndarray):
+        return np.issubdtype(x.dtype, np.number)
+    return len(x) > 0 and all(isinstance(v, (int, float, np.integer, np.floating)) for v in np.ravel(x))
+
+
+def is_uk_member(unitkeys, unit_filter, str2key_func=None) -> np.ndarray:
+    """Port of libpopulation/is_uk_member.m: test whether each row of
+    `unitkeys` (unitkey5 format, [mid, sid, rid, eid, uid], or a list of
+    dataname strings) matches any row of `unit_filter` ([n_filter, 3] or
+    [n_filter, 5], NaN = wildcard for that column; or a list of dataname
+    strings). `str2key_func` defaults to
+    libtimeseries.population.str2unitkey5, matching MATLAB's `@str2unitkey5`
+    default.
+
+    A string/cell `unit_filter` gets one extra step real MATLAB applies:
+    rows that parse as a "behavior" key (eid == -1 and uid == -1) have
+    their eid/uid columns nulled to NaN (wildcard), so a behavior-only
+    filter also matches neuron rows from the same session.
+    """
+    if str2key_func is None:
+        from libtimeseries.population import str2unitkey5 as str2key_func
+
+    if unit_filter is None or len(unit_filter) == 0:
+        warnings.warn("Empty unit filter: select all")
+        n_row = unitkeys.shape[0] if isinstance(unitkeys, np.ndarray) else len(unitkeys)
+        return np.ones(n_row, dtype=bool)
+
+    if not _is_numeric_array_like(unitkeys):
+        unitkeys = str2key_func(unitkeys)
+    unitkeys = np.asarray(unitkeys, dtype=float)
+
+    if _is_numeric_array_like(unit_filter):
+        unit_filter = np.asarray(unit_filter, dtype=float)
+    else:
+        unit_filter = str2key_func(unit_filter)
+        b_beh = (unit_filter[:, 3] == -1) & (unit_filter[:, 4] == -1)
+        unit_filter[b_beh, 3:5] = np.nan
+
+    n_col = unit_filter.shape[1]
+    if n_col == 3:
+        uk = unitkeys[:, :3]
+    elif n_col == 5:
+        uk = unitkeys
+    else:
+        raise ValueError("filter should be either 3 or 5")
+
+    diff = uk[:, None, :] - unit_filter[None, :, :]
+    match = (diff == 0) | np.isnan(unit_filter)[None, :, :]
+    return match.all(axis=2).any(axis=1)
