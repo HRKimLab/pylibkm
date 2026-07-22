@@ -47,27 +47,28 @@ LIM_PM = (-1.5, 3.5)
 # pymatreader) that no Python .mat reader can deserialize it; only MATLAB
 # itself can. `protocol_general/save_event_info.m` (no 1:1 correspondence
 # to a real .m file, hence protocol_general/ per this project's file-
-# organization rule -- see CLAUDE.md) is a one-time, read-only-from-Z:\
-# export run via the MATLAB MCP tool that converts each
-# real file's per-dataname `event` table into a plain `event` (numeric
-# array) + `event_header` (cell array of column names) sidecar file,
-# mirroring the source's per-mouse directory layout under
-# EVENT_SIDECAR_ROOT (outside Z:\, so the "don't modify Z:\" constraint is
-# untouched). Only the 3 real files this script actually plots with
-# event_header=['RewOn'] (lick/loc/neuron_ab_LocOnV.mat) have sidecars --
-# regenerate via save_event_info.m if that set changes.
-EVENT_SIDECAR_ROOT = Path(__file__).parent / "event_sidecars"
+# organization rule -- see CLAUDE.md) is a one-time export run via the
+# MATLAB MCP tool that converts each real file's per-dataname `event`
+# table into a plain `event` (numeric array) + `event_header` (cell array
+# of column names) sidecar file, saved in the SAME folder as its source
+# .mat file under Z:\ -- user-directed placement (explicitly confirmed
+# before writing, since this task otherwise avoids touching Z:\); the
+# export only ever creates the new *_eventinfo.mat file, never
+# overwrites/edits an existing one. Only the 3 real files this script
+# actually plots with event_header=['RewOn'] (lick/loc/neuron_ab_LocOnV.mat)
+# have sidecars -- regenerate via save_event_info.m if that set changes.
 
 
 def _load_event_sidecars(fname: str, mice) -> dict:
-    """Load <fname>_eventinfo.mat sidecars (see save_event_info.m) across
-    `mice`, returning {dataname: {event_header_name: array[n_grp]}} --
-    same shape Psth.event already uses when computed natively by this
+    """Load <fname>_eventinfo.mat sidecars (see save_event_info.m),
+    co-located with each mouse's source .mat file under ANALYSIS_ROOT,
+    across `mice`. Returns {dataname: {event_header_name: array[n_grp]}}
+    -- same shape Psth.event already uses when computed natively by this
     port (see psth_io.py's _safe_event)."""
     base = Path(fname).stem
     out = {}
     for mid in mice:
-        sidecar_path = EVENT_SIDECAR_ROOT / str(int(mid)) / f"{base}_eventinfo.mat"
+        sidecar_path = Path(f"{ANALYSIS_ROOT}{int(mid)}\\{base}_eventinfo.mat")
         if not sidecar_path.exists():
             continue
         raw = loadmat(str(sidecar_path), struct_as_record=False)
