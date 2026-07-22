@@ -1,15 +1,19 @@
 # Port of libbigtable's tuning-curve loading pipeline: LoadTuningCurves5Key.m
-# only -- see CLAUDE.md for what's intentionally not ported (the text-file
-# branch, multi-variable TCMatInfo, LoadTuningCurvesKey/LoadTuningCurves,
-# and the downstream DistributeNeuronMap/MatchNeuron5Key merge step).
+# and MatchNeuron5Key.m -- see CLAUDE.md for what's intentionally not
+# ported (the text-file branch, multi-variable TCMatInfo,
+# LoadTuningCurvesKey/LoadTuningCurves, and DistributeNeuronMap, a
+# confirmed no-op for any config that never registers a containers.Map-
+# valued TC result -- see match_neuron_5key's docstring).
 from __future__ import annotations
 
+import dataclasses
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
 from scipy.io import loadmat
 
+from libbigtable.population_data import PopulationData
 from libtimeseries.population import str2unitkey5
 
 
@@ -150,3 +154,56 @@ def load_tuning_curves_5key(
     cell = [cell[i] for i in order]
 
     return TuningCurveData(cell=cell, unitkey=unitkey, col=col)
+
+
+def match_neuron_5key(pop: PopulationData, tc: TuningCurveData) -> tuple[PopulationData, TuningCurveData]:
+    """Port of MatchNeuron5Key.m: unions `PopulationData.apd`'s and
+    `TuningCurveData.unitkey`'s 5-keys, producing new `apd`/`cell` arrays
+    sized to the union -- rows present in only one source are NaN/`None`-
+    padded on the other.
+
+    `DistributeNeuronMap.m` (MATLAB's line immediately before this one)
+    is a confirmed no-op for any `load_tuning_curves_5key` config that
+    never registers a `containers.Map`-valued `TCMatInfo` result (e.g.
+    `mNeuronData`/`neuron_data` -- both commented out in the one real
+    caller found, `pop_DA_GCaMP_ramping.m`; every real result there
+    -- `one_time_params`/`params`/`tr` (`struct`), `trial_data`
+    (`double`) -- was confirmed via the MATLAB MCP tool to never be a
+    `containers.Map`). Its only other effect (a stable sort of
+    `TCunitkey`/`cTC` by unitkey) is already guaranteed by
+    `load_tuning_curves_5key`'s own return value. So it's simply not
+    called here rather than ported as a real function.
+    """
+    apd_keys = pop.apd[:, :5]
+    tc_keys = tc.unitkey
+
+    combined = np.vstack([apd_keys, tc_keys]) if tc_keys.size else apd_keys.copy()
+    union_key = np.unique(combined, axis=0)
+    n_union = union_key.shape[0]
+
+    new_apd = np.full((n_union, pop.apd.shape[1]), np.nan)
+    new_cell: list[list[object | None]] = [[None] * len(tc.col) for _ in range(n_union)]
+
+    for i_r in range(n_union):
+        key = union_key[i_r]
+
+        match_apd = np.flatnonzero(np.all(apd_keys == key, axis=1))
+        if match_apd.size > 1:
+            raise ValueError(f"Multiple match key: {key}")
+        if match_apd.size == 1:
+            new_apd[i_r, :] = pop.apd[match_apd[0], :]
+
+        match_tc = np.flatnonzero(np.all(tc_keys == key, axis=1)) if tc_keys.size else np.array([], dtype=int)
+        if match_tc.size > 1:
+            raise ValueError(f"Multiple match key: {key}")
+        if match_tc.size == 1:
+            new_cell[i_r] = list(tc.cell[match_tc[0]])
+
+        if match_apd.size == 0 and match_tc.size == 0:
+            raise AssertionError(f"union row {key} matched neither aPD nor TCunitkey")
+
+    new_apd[:, :5] = union_key
+
+    new_pop = dataclasses.replace(pop, apd=new_apd)
+    new_tc = dataclasses.replace(tc, unitkey=union_key, cell=new_cell)
+    return new_pop, new_tc

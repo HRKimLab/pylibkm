@@ -12,24 +12,42 @@ isn't here), `plot_timecourse.m`'s non-MD sibling pipeline (`'timestamp'`,
 `'stream'`, and numeric-covariate data types), a slice of
 `libpopulation`'s multi-session/population plotting (`plot_mpsths`,
 `plot_mpsth_xneuron`, `plot_multiple_psths`, `plot_mpsths_foreach`,
-`plot_combined_psth_raws`, and their hard dependencies -- see
-`libtimeseries/population.py` below; see `demo/` for a worked example of
-the first two), a slice of
+`plot_combined_psth_raws`, `filter_psth`, `plot_mpsths_table`, and their
+hard dependencies -- see `libtimeseries/population.py` below; see `demo/`
+for a worked example of the first two), a slice of
 `libbigtable`'s per-session result aggregation (`LoadPopulationData5Key.m`,
-`SaveResults.m`, `StoreResults.m`, and `LoadTuningCurves5Key.m` -- see
-`libbigtable/` below), and a slice of
+`SaveResults.m`, `StoreResults.m`, `LoadTuningCurves5Key.m`,
+`MatchNeuron5Key.m`, and `transfer_beh_to_neurons.m` -- see `libbigtable/`
+below), and a slice of
 `libpopulation`'s nonparametric-stats-integrated plotting (bar/scatter/
 histogram group comparisons, xy/line tuning-curve plots -- see
 `libpopulation/` below). `libutil` (~150 files) has been fully surveyed
 (see "Scope" below) -- almost none of it needed porting as a separate
-module; what it *did* surface was three real MATLAB-fidelity bugs in
-already-ported plotting code, since fixed. `libkm`'s other subsystems (the
-rest of `libpopulation`, the rest of `libbigtable`, `libff`, `libss`
-beyond what the MD pipeline needs) are not yet ported -- porting
-"everything in libkm" is an explicitly staged,
-multi-round effort; check recent git history / conversation context for
-what's next before assuming a given `.m` file has no Python equivalent. If
-you need MATLAB behavior for something not listed below, read the
+module (the one exception being `fullfact_vararg.m`, a real dependency of
+`protocol_specific/DARamping/` -- see below); what the survey *did*
+surface was three real MATLAB-fidelity bugs in already-ported plotting
+code, since fixed. `libkm`'s other subsystems (the rest of
+`libpopulation`, the rest of `libbigtable`, `libff`, `libss` beyond what
+the MD pipeline needs) are not yet ported -- porting "everything in
+libkm" is an explicitly staged, multi-round effort; check recent git
+history / conversation context for what's next before assuming a given
+`.m` file has no Python equivalent.
+
+**`protocol_specific/`** (top-level, not part of the installable `pylibkm`
+package -- mirrors `Z:\km_lab\km_internal\protocol_specific\`) holds
+Python ports of real lab analysis *scripts* that consume the `pylibkm`
+library, as opposed to the library itself. Currently:
+`protocol_specific/DARamping/pop_DA_GCaMP_ramping.py` (lines 1-433 of
+the real `pop_DA_GCaMP_ramping.m` -- see its own module docstring for
+exactly what's in/out of scope) and its one real dependency,
+`get_training_days.py` (port of `GET_TRAINING_DAYS.m`). **File
+organization rule**: a new file corresponding 1:1 to a real `.m` file
+goes in that file's natural mirrored location (`libkm`-tree files into
+the package structure below, `km_internal\protocol_specific\...` files
+into `protocol_specific/...`); anything with no such correspondence goes
+in a new `protocol_general/` directory instead (not needed yet).
+
+If you need MATLAB behavior for something not listed below, read the
 corresponding `.m` file in `Z:\km_lab\libkm` rather than guessing -- this
 port is partial and some of it intentionally deviates from the MATLAB
 source (see "Known deviations" below).
@@ -104,10 +122,21 @@ Dependencies: numpy, scipy, matplotlib, scikit-learn (PCA), pytest.
   `plot_combined_psth_raws` (lives here rather than `plot_timecourse.py`
   despite using `image_continuous_array` -- `population.py` already
   imports from `plot_timecourse.py`, so putting it there would be
-  circular). MATLAB's `cPSTH` (struct-of-named-psths) is a plain
-  `dict[str, Psth]` here, same representation `psth_io.py`'s loaders
-  already return. See "Scope" below for what's deliberately not ported out
-  of this category, and `tests/test_population.py`/`demo/` for validation.
+  circular), `filter_psth` (AND-combines dataname-list/regex/numeric-
+  unitkey/bool-mask filters against a `cPSTH`, via `is_sk_member`/
+  `is_uk_member` -- imported from `libpopulation.grouping`, an unusual
+  "backwards" `libtimeseries`-depends-on-`libpopulation` direction that
+  faithfully matches real MATLAB's own `filter_psth.m` dependency, not a
+  layering mistake; safe since `libpopulation/grouping.py` itself has no
+  `libtimeseries` import, so it isn't circular), `plot_mpsths_table`
+  (battery-of-PSTHs plotter, one column per data tag, one row per psth
+  dict -- see its own docstring for the MATLAB `setpanel`/`gnp`
+  auto-pagination it replicates and the real return-value quirk it
+  preserves rather than "fixes"). MATLAB's `cPSTH` (struct-of-named-psths)
+  is a plain `dict[str, Psth]` here, same representation `psth_io.py`'s
+  loaders already return. See "Scope" below for what's deliberately not
+  ported out of this category, and `tests/test_population.py`/`demo/` for
+  validation.
 - `statespace.py` -- `tcn2ss`/`ss2tcn` (careful: `order='F'` reshapes, to match MATLAB column-major semantics) and `analyze_state_space` (z-score, pairwise/Euclidean/Mahalanobis distance, RSA, PCA)
 - `plotting.py` -- `plot_raster_image` + `plot_psma_md` (nNeuron==1), `plot_mxmygrp_tr` + `plot_two_neuron_trajectory` (nNeuron==2), `plot3_tcn` (nNeuron>2, PCA trajectory)
 - `timecourse.py` -- `plot_timecourse_md`: the orchestrator; dispatches plotting by neuron count
@@ -120,15 +149,25 @@ in/out list and design rationale.
 - `population_data.py` -- `load_population_data` (port of
   `LoadPopulationData5Key.m`, redesigned as a function -- see "Known
   deviations" below), `read_cell_data_key` (port of `ReadCellDataKey.m`,
-  an internal helper), `save_results` (port of `SaveResults.m`),
-  `store_results` (port of `StoreResults.m`, `ONE_FILE` mode only -- see
-  "Scope" below for why `KEY_FILES`/`PER_HOST` aren't ported).
+  an internal helper -- its `nkey5` parsing now uses `extract_unit_info`,
+  not `str2unitkey5`; see "Known deviations" below for why this changed),
+  `extract_unit_info` (port of `ExtractUnitInfo.m`, the legacy TT/FP/
+  BlackRock-quirk-aware parser -- previously judged unnecessary since
+  current `.dat` files "already match `str2unitkey5`'s format", until a
+  real DARamping population-analysis run hit a real file that didn't),
+  `save_results` (port of `SaveResults.m`), `store_results` (port of
+  `StoreResults.m`, `ONE_FILE` mode only -- see "Scope" below for why
+  `KEY_FILES`/`PER_HOST` aren't ported), `transfer_beh_to_neurons` (port
+  of `transfer_beh_to_neurons.m`: copies non-key columns from each
+  behavior row onto every row sharing its `(mid,sid,rid)`, typically
+  neuron rows -- see its own docstring for a real MATLAB
+  NaN-is-truthy-in-`any()` quirk it replicates).
   `load_population_data` builds one big `PopulationData.apd` array
   (`[entity, feature]`, first 5 columns always unitkey5) across many
-  per-session `.dat` result files, using `libtimeseries.population.str2unitkey5`
-  for key parsing -- `libbigtable` depends on `libtimeseries` for this one
-  helper, same as MATLAB's own `libbigtable` depends on `libpopulation`'s
-  `str2unitkey5.m`.
+  per-session `.dat` result files -- `libbigtable` depends on
+  `libtimeseries` for `str2unitkey5` elsewhere in this port (e.g.
+  `tuning_curves.py`), same as MATLAB's own `libbigtable` depends on
+  `libpopulation`'s `str2unitkey5.m`.
 - `tuning_curves.py` -- `load_tuning_curves_5key` (port of
   `LoadTuningCurves5Key.m`, redesigned as a function like
   `load_population_data` -- see "Known deviations" below for a real bug
@@ -139,7 +178,14 @@ in/out list and design rationale.
   files (one file per unit, e.g. `m27s10r1.mat`/`m27s10r1_TT4_01.mat`),
   unlike `load_population_data`'s per-subject accumulated files. Only the
   single-`.mat`-variable-per-result mode is ported (`TuningCurveSpec.mat_info`
-  is required) -- see "Scope" below.
+  is required) -- see "Scope" below. Also `match_neuron_5key` (port of
+  `MatchNeuron5Key.m`): unions a `PopulationData.apd`'s and a
+  `TuningCurveData.unitkey`'s 5-keys, NaN/`None`-padding rows present on
+  only one side -- ties the two dataclasses together, the natural home
+  for it. `DistributeNeuronMap.m` (MATLAB's line immediately before this
+  one) is a confirmed no-op for any config that never registers a
+  `containers.Map`-valued `TCMatInfo` result -- see
+  `match_neuron_5key`'s docstring; not called anywhere in this port.
 - `tabular_dataset.py` -- `load_tabular_dataset_info`/`get_datanames`/
   `get_datanames_col` (ports of the identically-named `.m` files;
   `trim2table.m` isn't a separate function here -- see "Scope" below).
@@ -155,6 +201,18 @@ in/out list and design rationale.
   per-animal session-id groupings, reusing
   `libtimeseries.population.str2unitkey5` the same way
   `population_data.py`/`tuning_curves.py` do.
+
+`libutil/`: a separate top-level package (mirrors the MATLAB folder
+layout). Previously scoped as needing no module at all (see "Scope"
+below -- everything real was either inlinable elsewhere or had no real
+caller). `fullfact_vararg.m` is the first genuine exception: a real
+dependency of `protocol_specific/DARamping/`'s `VS_FILT`/etc.
+construction.
+- `fullfact_vararg.py` -- `fullfact_vararg` (full factorial/Cartesian
+  product of 1D arrays). MATLAB's `fullfact` varies the *first* argument
+  fastest, confirmed empirically -- the opposite of Python's
+  `itertools.product` default ordering, so the port reverses args going
+  in and reverses columns coming back out.
 
 `libpopulation/`: another separate top-level package (mirrors the MATLAB
 folder layout) -- nonparametric-stats-integrated plotting. See "Scope"
@@ -260,20 +318,23 @@ design decisions.
     uses the default `plot_type='psth'`, not `'both'`), `plot_mtimecourses.m`,
     `plot_neuron_psths.m` (both real but thin usage, both bottom out in the
     same raster machinery).
-  - **Real, active callers, deferred only for dependency-chain size**
-    (strongest next-round candidates): `plot_mpsths_table.m` (multiple
-    active `km_internal` callers, e.g. `pop_DA_GCaMP_ramping.m`,
-    `pop_HC_inactivation.m`) needs `filter_psth.m`/`filter_psth_by_n.m`/
-    `filter_psth_by_cond.m`/`filter_psth_group.m` (111/33/29/192 lines,
-    none ported -- `is_sk_member`/`is_uk_member`, now ported in
-    `libpopulation/grouping.py`, are `filter_psth.m`'s own dependencies,
-    confirmed compatible); `plot_mpsth_xgrp.m` (real callers:
-    `pop_DA_GCaMP_ramping.m`, `pop_JAWS_test.m`) needs `grp_psth_structs.m`,
-    which itself needs `unitkey2str.m` (already flagged elsewhere as a
-    trivial future addition) and `munique` (not yet investigated).
-    `plot_mxmygrp.m` is covered separately below (a different bucket --
-    it has no live reachable call path at all, not just a longer
-    dependency chain).
+  - **`plot_mpsths_table.m`/`filter_psth.m` are now ported** (real caller:
+    `pop_DA_GCaMP_ramping.m`, via `protocol_specific/DARamping/
+    pop_DA_GCaMP_ramping.py`) -- only `filter_psth.m` itself was needed,
+    not its siblings `filter_psth_by_n.m`/`filter_psth_by_cond.m`/
+    `filter_psth_group.m` (111 lines; the 33/29/192-line siblings remain
+    unported -- `plot_mpsths_table`'s real calls here never set
+    `filter_grp`, the only param that would reach `filter_psth_group.m`).
+    `is_sk_member`/`is_uk_member` (`libpopulation/grouping.py`, ported the
+    same round) are `filter_psth.m`'s own real dependencies.
+  - `plot_mpsth_xgrp.m` (real callers: `pop_DA_GCaMP_ramping.m` -- but not
+    reached by the ported subset, lines 1-433 -- `pop_JAWS_test.m`) needs
+    `grp_psth_structs.m`, which itself needs `unitkey2str.m` (already
+    flagged elsewhere as a trivial future addition) and `munique` (not
+    yet investigated) -- still deferred, strongest remaining candidate in
+    this bucket. `plot_mxmygrp.m` is covered separately below (a
+    different bucket -- it has no live reachable call path at all, not
+    just a longer dependency chain).
   - `homogenize_psths`'s `use_subgrp_psths=1` branch -- confirmed via the
     same real-caller search: **zero** call sites anywhere in `libkm` or
     `km_internal` set it to 1 (only appears in parameter-default
@@ -727,6 +788,27 @@ but worth knowing before touching `population_data.py`):
   only emits the `warnings.warn` MATLAB also does at that point; the
   `keyboard` pause is an interactive-debugging artifact, not something to
   replicate.
+- **Correction to an earlier design decision**: `read_cell_data_key`
+  previously parsed `nkey5` via `str2unitkey5` instead of porting
+  `ExtractUnitInfo.m` a second time, on the reasoning that current real
+  `.dat` files "already match `str2unitkey5`'s format directly." A real
+  end-to-end run of `protocol_specific/DARamping/pop_DA_GCaMP_ramping.py`
+  against real data proved that reasoning wrong: `Z:\UchidaLab_repos\
+  HyungGoo\Analysis\110\ramping_fp_v3.dat` contains the genuinely
+  malformed dataname `m110s3r1eu1` (missing the electrode-id digit
+  between `e` and `u`), which `str2unitkey5` fails to parse at all
+  (all-NaN), while real MATLAB's `ExtractUnitInfo` -- confirmed via the
+  MATLAB MCP tool -- parses it leniently via a partial `sscanf` match,
+  successfully recovering `mid=110` (just `eid=uid=-1`) since `sscanf`
+  keeps whatever prefix matched instead of requiring the whole string to
+  match. The `str2unitkey5`-based NaN caused a real, reproducible crash
+  (`LoadPopulationData5Key.m`'s "incorrect subject number" check --
+  `NaN != 110` -- which real MATLAB's `ExtractUnitInfo`-based `nkey5`
+  never triggers for this file). `extract_unit_info` is now a real port
+  of `ExtractUnitInfo.m`, and `read_cell_data_key` uses it instead of
+  `str2unitkey5`; the full existing test suite (all fixtures generated
+  from well-formed names, where both parsers agree) still passes
+  unchanged, confirming the swap is safe for everything already shipped.
 - `LoadTuningCurves5Key.m` is also a MATLAB script, `eval()`-injecting
   `TC<name>` column-index variables the same way `LoadPopulationData5Key.m`
   does -- `load_tuning_curves_5key` follows the same `TuningCurveSpec`-list
@@ -1030,6 +1112,59 @@ the bug's specific symptom (ms-scaled `x`) is what was actually observed,
 not just theorized. `is_sk_member`/`is_uk_member` (tested in
 `tests/test_population_plots.py`, since they now live in
 `libpopulation/grouping.py`) use `ref_population_sk_uk_member.mat`.
+
+`filter_psth`/`plot_mpsths_table` (also in `test_population.py`, added
+for `protocol_specific/DARamping/pop_DA_GCaMP_ramping.py`) get
+structural/smoke tests with synthetic data rather than a MATLAB numeric
+fixture -- consistent with how this project treats plotting/orchestration
+functions generally (their real numeric logic, `is_sk_member`/
+`is_uk_member`, is already covered above); real-world validation instead
+comes from the full `pop_DA_GCaMP_ramping.py` script run described below.
+Building `is_sk_member` surfaced a real, generic Python gotcha worth
+remembering for any similar list-comprehension-into-array helper:
+`np.array([... for x in unitnames])` on an **empty** `unitnames` defaults
+to `dtype=float64`, not `bool`, even when every individual element inside
+a non-empty list would have been a Python `bool` -- silently breaks a
+later `bool_array & bool_array` with a `TypeError` the moment a filter
+call happens to have zero matches. Fixed by passing `dtype=bool`
+explicitly rather than relying on inference.
+
+`tests/test_bigtable.py` also covers `extract_unit_info` (real fixture,
+`ref_extract_unit_info.mat` -- see "Known deviations" above for why this
+function exists and what it fixed) and `transfer_beh_to_neurons`
+(synthetic, hand-verified -- a straightforward row-copy operation with no
+numerically interesting edge cases beyond the NaN-is-truthy-in-`any()`
+quirk its own docstring already documents and its test exercises
+directly). `tests/test_bigtable_tuning_curves.py` also covers
+`match_neuron_5key` (synthetic, hand-verified -- deterministic
+set-union/pad logic that direct computation already checks as rigorously
+as a MATLAB fixture would, though also confirmed structurally sound
+against real data via the `pop_DA_GCaMP_ramping.py` run below).
+`tests/test_libutil_fullfact_vararg.py` checks `fullfact_vararg` against
+real MATLAB output for both the 1-multi-element-arg and
+2-multi-element-arg cases, asserting the exact row order (not just the
+row set) since getting MATLAB's first-argument-varies-fastest convention
+backwards would otherwise produce a same-set, wrong-order result a looser
+assertion would miss.
+
+**`protocol_specific/DARamping/pop_DA_GCaMP_ramping.py`** (the real
+population-analysis script itself, not a `libkm` port -- see the Overview
+section above) was validated by running it end-to-end against real data
+and comparing against the real `.m` script's own output (via the MATLAB
+MCP tool, `Z:\` untouched -- read-only `run(...)` calls only), checking
+the `n=`/`filter_psth: filtered psths (n=...)` counts printed at each
+data tag match. This is what surfaced two of the "Known deviations" above
+(`extract_unit_info` vs `str2unitkey5`, `is_sk_member`'s empty-array
+dtype) and one MATLAB-vs-Python language-semantic gap worth remembering
+generally: MATLAB silently **auto-grows** an array when you assign past
+its current end (e.g. `vr_start_sid(179) = x` when `vr_start_sid` only
+has 147 elements -- fills the gap with zeros and extends); numpy raises
+`IndexError` instead. `get_training_days.py` (this script's one helper)
+originally pre-sized fixed arrays via `max(aPD(:,1))`, which is exactly
+the case that breaks -- the real tabular dataset's registered subjects
+(e.g. a GFP-control mouse id) can exceed the *filtered* `aPD`'s own max
+subject id. Fixed by using plain dicts (`mid -> value`) instead of
+fixed-size arrays, which need no upper bound at all.
 
 `tests/test_population_plots.py` (`libpopulation`'s tests) checks Group A
 (`plotting.py`) and Group B (`xy_plots.py`) numeric outputs (r/p/N/slope/

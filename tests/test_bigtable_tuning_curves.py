@@ -28,6 +28,10 @@ was captured via the MATLAB workspace surviving past the error. Python's
 load_tuning_curves_5key implements the evidently-intended behavior
 (cell and unitkey always have the same row count) instead of reproducing
 the crash.
+
+match_neuron_5key (MatchNeuron5Key.m) is tested with synthetic,
+hand-verified data -- see its own test section below for why a MATLAB
+fixture doesn't add rigor here.
 """
 from pathlib import Path
 
@@ -35,7 +39,8 @@ import numpy as np
 import pytest
 from scipy.io import loadmat
 
-from libbigtable.tuning_curves import TuningCurveSpec, load_tuning_curves_5key
+from libbigtable.population_data import PopulationData
+from libbigtable.tuning_curves import TuningCurveData, TuningCurveSpec, load_tuning_curves_5key, match_neuron_5key
 
 FIXDIR = Path(__file__).parent / "fixtures"
 TRIAL_DATA_ROOT = r"Z:\UchidaLab_repos\HyungGoo\Analysis"
@@ -128,3 +133,81 @@ def test_load_tuning_curves_5key_missing_analysis_root_raises():
     specs = [TuningCurveSpec(ext=".mat", summary="trial_data", mat_info="x")]
     with pytest.raises(ValueError, match="analysis_root"):
         load_tuning_curves_5key([1], [[1]], specs, analysis_root=None)
+
+
+# --- match_neuron_5key (MatchNeuron5Key.m) ----------------------------------
+# Synthetic, hand-verified data -- the algorithm (union of two 5-key sets,
+# NaN/None-padding whichever side lacks a given row) is simple and fully
+# deterministic, so a MATLAB fixture wouldn't add rigor beyond what direct
+# computation already gives; found via the real DARamping population
+# script run, so also confirmed structurally sound against real data
+# there (matched aPD/TCunitkey rows without error).
+
+
+def test_match_neuron_5key_unions_and_pads_both_sides():
+    apd = np.array(
+        [
+            [1, 1, 1, -1, -1, 100.0],  # behavior, no TC
+            [1, 1, 1, 1, 1, 200.0],  # neuron, has TC
+            [1, 2, 1, -1, -1, 300.0],  # behavior, no TC
+        ]
+    )
+    pop = PopulationData(apd=apd, colname=["m", "s", "r", "e", "u", "val"], col={"val": 5}, col2res=np.array([-1] * 5 + [0]))
+
+    tc_unitkey = np.array(
+        [
+            [1, 1, 1, 1, 1],  # matches apd row 1
+            [1, 3, 1, 1, 1],  # new, not in apd
+        ]
+    )
+    tc = TuningCurveData(cell=[["tcA"], ["tcB"]], unitkey=tc_unitkey, col={"x": 0})
+
+    new_pop, new_tc = match_neuron_5key(pop, tc)
+
+    assert new_pop.apd.shape[0] == 4  # 3 apd rows + 1 new TC-only row
+    np.testing.assert_array_equal(new_tc.unitkey, new_pop.apd[:, :5])
+
+    # find the TC-only row (mid=1,sid=3) and confirm its apd data is NaN,
+    # cTC data present
+    i_new = np.flatnonzero((new_pop.apd[:, 0] == 1) & (new_pop.apd[:, 1] == 3))[0]
+    assert np.isnan(new_pop.apd[i_new, 5])
+    assert new_tc.cell[i_new] == ["tcB"]
+
+    # the matched row (mid=1,sid=1,eid=1,uid=1) has both apd and TC data
+    i_match = np.flatnonzero(
+        (new_pop.apd[:, 0] == 1) & (new_pop.apd[:, 1] == 1) & (new_pop.apd[:, 3] == 1)
+    )[0]
+    assert new_pop.apd[i_match, 5] == 200.0
+    assert new_tc.cell[i_match] == ["tcA"]
+
+    # the apd-only row (mid=1,sid=1,eid=-1, behavior) has no TC data
+    i_apd_only = np.flatnonzero(
+        (new_pop.apd[:, 0] == 1) & (new_pop.apd[:, 1] == 1) & (new_pop.apd[:, 3] == -1)
+    )[0]
+    assert new_tc.cell[i_apd_only] == [None]
+
+
+def test_match_neuron_5key_no_tc_data_is_pass_through():
+    apd = np.array([[1, 1, 1, -1, -1, 100.0]])
+    pop = PopulationData(apd=apd, colname=["m", "s", "r", "e", "u", "val"], col={"val": 5}, col2res=np.array([-1] * 5 + [0]))
+    tc = TuningCurveData(cell=[], unitkey=np.zeros((0, 5)), col={"x": 0})
+
+    new_pop, new_tc = match_neuron_5key(pop, tc)
+
+    np.testing.assert_array_equal(new_pop.apd, apd)
+    np.testing.assert_array_equal(new_tc.unitkey, apd[:, :5])
+    assert new_tc.cell == [[None]]
+
+
+def test_match_neuron_5key_multiple_match_raises():
+    apd = np.array(
+        [
+            [1, 1, 1, 1, 1, 100.0],
+            [1, 1, 1, 1, 1, 200.0],  # duplicate key
+        ]
+    )
+    pop = PopulationData(apd=apd, colname=["m", "s", "r", "e", "u", "val"], col={"val": 5}, col2res=np.array([-1] * 5 + [0]))
+    tc = TuningCurveData(cell=[], unitkey=np.zeros((0, 5)), col={"x": 0})
+
+    with pytest.raises(ValueError, match="Multiple match key"):
+        match_neuron_5key(pop, tc)

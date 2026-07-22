@@ -14,7 +14,11 @@ the table contents as plain arrays before saving, same workaround as
 
 `plot_mpsths`/`plot_mpsth_xneuron`/`plot_continuous_array` only draw to a
 matplotlib axis -- validated visually (see `demo/`), same split as
-`plot_timecourse.py`'s plotting half.
+`plot_timecourse.py`'s plotting half. `filter_psth`/`plot_mpsths_table`
+(added for `protocol_specific/DARamping/pop_DA_GCaMP_ramping.py`) get the
+same structural/smoke-test treatment -- their real numeric logic
+(`is_sk_member`/`is_uk_member`) already has real-MATLAB-compared tests in
+`test_population_plots.py`.
 """
 from pathlib import Path
 
@@ -28,10 +32,12 @@ from libtimeseries.population import (
     adjust_psth_range,
     cell2psths,
     combine_psth_trials,
+    filter_psth,
     get_mpsths_events,
     homogenize_psths,
     plot_combined_psth_raws,
     plot_mpsths_foreach,
+    plot_mpsths_table,
     plot_multiple_psths,
     remove_empty,
     set_mpsth_titles,
@@ -395,3 +401,78 @@ def test_plot_combined_psth_raws_combine_raws_true_smoke():
 
     ax = plot_combined_psth_raws({"m1s1r1": p1, "m2s1r1": p2}, combine_raws=True)
     assert ax is not None
+
+
+# --- filter_psth.m / plot_mpsths_table.m ------------------------------------
+# Surfaced by protocol_specific/DARamping/pop_DA_GCaMP_ramping.py --
+# real callers (pop_DA_GCaMP_ramping.m: filter_psth is plot_mpsths_table's
+# own internal dependency; plot_mpsths_table itself is called 3 times).
+# Tested with synthetic data (structural/smoke tests, consistent with how
+# this project treats plotting/orchestration functions vs. numeric-core
+# ones -- filter_psth's own real logic (is_sk_member/is_uk_member) already
+# has real-MATLAB-compared tests in test_population_plots.py).
+
+
+def test_filter_psth_dataname_list_filter():
+    psths = {"m1s1r1": _make_synth_psth(np.zeros((1, 21)), grp=None), "m2s1r1": _make_synth_psth(np.zeros((1, 21)), grp=None)}
+    psth_in, psth_out = filter_psth(psths, ["m1s1r1"], verbose=False)
+    assert set(psth_in) == {"m1s1r1"}
+    assert set(psth_out) == {"m2s1r1"}
+
+
+def test_filter_psth_none_filter_skipped():
+    psths = {"m1s1r1": _make_synth_psth(np.zeros((1, 21)), grp=None)}
+    psth_in, _ = filter_psth(psths, None, verbose=False)
+    assert set(psth_in) == {"m1s1r1"}
+
+
+def test_filter_psth_and_combines_multiple_filters():
+    psths = {name: _make_synth_psth(np.zeros((1, 21)), grp=None) for name in ["m1s1r1", "m1s2r1", "m2s1r1"]}
+    uk_filt = np.array([[1, np.nan, np.nan, np.nan, np.nan]])
+    psth_in, _ = filter_psth(psths, ["m1s1r1", "m1s2r1", "m2s1r1"], uk_filt, verbose=False)
+    assert set(psth_in) == {"m1s1r1", "m1s2r1"}
+
+
+def test_plot_mpsths_table_returns_grid_of_axes():
+    import matplotlib
+
+    matplotlib.use("Agg")
+
+    def mk():
+        x = np.arange(-1, 1.001, 0.1)
+        return _make_synth_psth(np.random.default_rng(0).normal(size=(1, x.size)), grp=None, x=x)
+
+    lick = {"m1s1r1": mk(), "m2s1r1": mk()}
+    loc = {"m1s1r1": mk(), "m2s1r1": mk()}
+    neuron = {"m1s1r1": mk(), "m2s1r1": mk()}
+    grid = [["animal", "1", "2"], ["TAG_A", "s1r1", "s1r1"]]
+
+    figs, axes, avg_psths, psths_out = plot_mpsths_table(
+        grid, ["TAG_A"], lick, loc, neuron, n_col=4, n_row=1, check_ginfo=False, individual_psths=False
+    )
+
+    assert len(figs) == 1
+    assert axes.shape == (3, 1)
+    assert len(avg_psths) == 3
+    assert all(p is not None for p in avg_psths)
+
+
+def test_plot_mpsths_table_paginates_every_n_col_tags():
+    import matplotlib
+
+    matplotlib.use("Agg")
+
+    def mk():
+        x = np.arange(-1, 1.001, 0.1)
+        return _make_synth_psth(np.random.default_rng(0).normal(size=(1, x.size)), grp=None, x=x)
+
+    psths_by_tag = {"m1s1r1": mk()}
+    grid = [["animal", "1"], ["TAG_A", "s1r1"], ["TAG_B", "s1r1"], ["TAG_C", "s1r1"]]
+
+    figs, axes, _avg, _psths = plot_mpsths_table(
+        grid, ["TAG_A", "TAG_B", "TAG_C"], psths_by_tag, psths_by_tag, n_col=2, n_row=1, check_ginfo=False
+    )
+
+    # 3 tags, n_col=2 -> 2 pages (2 tags + 1 tag)
+    assert len(figs) == 2
+    assert axes.shape == (2, 3)

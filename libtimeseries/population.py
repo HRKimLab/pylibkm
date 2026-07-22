@@ -15,6 +15,13 @@ from .colors import get_cmap, get_parula_cmap
 from .grouping import grp2coloridx
 from .plot_timecourse import get_plot_range, image_continuous_array, mark_group_on_plot, plot_events_on_psth, plot_psma
 
+# is_sk_member/is_uk_member are real libpopulation files (filter_psth.m's
+# own MATLAB dependencies), imported here the same "backwards-looking"
+# direction real MATLAB itself has -- libpopulation/grouping.py has no
+# import of anything in libtimeseries, so this isn't circular, just an
+# unusual layering that faithfully matches the source.
+from libpopulation.grouping import is_sk_member, is_uk_member
+
 # --- str2unitkey5.m ----------------------------------------------------
 
 _UK5_FP = re.compile(r"^m(\d+)s(\d+)r(\d+)_FP(\d+)_(\d+)")
@@ -382,6 +389,59 @@ def plot_continuous_array(x, array_resp, grp_idx, skip_nan: bool = False, ax=Non
     return ax
 
 
+# --- filter_psth.m ---------------------------------------------------------
+
+
+def filter_psth(cpsth: dict, *filters, verbose: bool = True) -> tuple[dict, dict]:
+    """Port of filter_psth.m: AND-combines any number of filters against a
+    `dict[str, Psth]` "cPSTH", returning (psth_in, psth_out).
+
+    Each filter may be:
+    - a list of dataname/regex strings (or a bare string): matched via
+      is_sk_member.
+    - a numeric unitkey5 array ([n_filter, 5] or [n_filter, 3], NaN =
+      wildcard): matched via is_uk_member.
+    - a bool array the same length as the psth dict: used directly.
+    None/empty filters are skipped (matches MATLAB's `isempty` skip) --
+    lets callers pass an optional filter that's sometimes not set without
+    special-casing it. `verbose` replaces MATLAB's positional
+    `'verbose', 0/1` pair (unnecessary in Python's keyword-arg model).
+    """
+    flist, cpsth_list = sort_psth_structs(cpsth, "no_sort")
+    b = np.ones(len(flist), dtype=bool)
+
+    for psth_filter in filters:
+        if psth_filter is None:
+            continue
+        if isinstance(psth_filter, np.ndarray) and psth_filter.dtype == bool:
+            if psth_filter.size == 0:
+                continue
+            b1 = psth_filter.ravel()
+        elif isinstance(psth_filter, str) or isinstance(psth_filter, (list, tuple)):
+            if len(psth_filter) == 0:
+                continue
+            b1 = is_sk_member(flist, psth_filter)
+        else:
+            arr = np.atleast_1d(np.asarray(psth_filter, dtype=float))
+            if arr.size == 0:
+                continue
+            if arr.size == 1:
+                raise ValueError(f"Unknown filter: {psth_filter!r}")
+            b1 = is_uk_member(flist, arr)
+        b = b & b1
+
+    psth_in = {flist[i]: cpsth_list[i] for i in range(len(flist)) if b[i]}
+    psth_out = {flist[i]: cpsth_list[i] for i in range(len(flist)) if not b[i]}
+
+    if verbose:
+        if filters and isinstance(filters[0], (list, tuple)) and len(psth_in) == len(filters[0]):
+            print(f"filter_psth: # of filtered psths matches to # of individually requested psths (n={len(psth_in)}): ")
+        else:
+            print(f"filter_psth: filtered psths (n={len(psth_in)}): {' '.join(psth_in)} ")
+
+    return psth_in, psth_out
+
+
 # --- plot_mpsths.m --------------------------------------------------------
 
 
@@ -412,6 +472,7 @@ def plot_mpsths(
     subsample_x: int = 1,
     grp_lim: int = 10,
     adjust_x_anyway: bool = False,
+    check_ginfo: bool = True,
 ):
     """Port of libtimeseries/plot_mpsths.m. Statistical testing
     (test_diff/test_timediff/btw_grp_test='paired'/x_base, which MATLAB's
@@ -432,7 +493,7 @@ def plot_mpsths(
 
     if homogenize:
         psths, x, n_grp, _flist, _b_valid = homogenize_psths(
-            cpsth, x=x, n_grp=n_grp, adjust_x_anyway=adjust_x_anyway, check_ginfo=True, valid_x_crit=valid_x_crit
+            cpsth, x=x, n_grp=n_grp, adjust_x_anyway=adjust_x_anyway, check_ginfo=check_ginfo, valid_x_crit=valid_x_crit
         )
     else:
         psths = cpsth
@@ -785,3 +846,142 @@ def plot_combined_psth_raws(st: dict, *, combine_raws: bool = True, fig_title: s
 
     fig.tight_layout()
     return fig, axes_flat
+
+
+# --- plot_mpsths_table.m ----------------------------------------------------
+
+
+def plot_mpsths_table(
+    tb,
+    data_tags,
+    *cpsths: dict,
+    n_row: int | None = None,
+    n_col: int | None = None,
+    event_header=None,
+    check_ginfo: bool = True,
+    individual_psths: bool = True,
+    exact_match: bool = False,
+    y_labels: list[str] | None = None,
+    homogenize: bool = True,
+    subsample_x: int = 1,
+    x=None,
+    uk_filter=None,
+    base_sub_win=None,
+):
+    """Port of plot_mpsths_table.m: a battery of average PSTHs, one column
+    per data tag (`data_tags`), one row per psth dict in `cpsths` (e.g.
+    lick/locomotion/neuron). Params not exercised by any real caller
+    found (`test_diff`/`mark_diff`/`smooth_win`/`check_event_timing`/
+    `grp_order_only`/`filter_grp`) are not implemented -- see CLAUDE.md.
+
+    Python signature takes the psth dicts as explicit `*cpsths` positional
+    args, replacing MATLAB's `cellfun(@isstruct, varargin)`
+    struct-detection-from-varargin hack -- Python has no equivalent
+    ambiguity to resolve.
+
+    MATLAB's `setpanel`/`gnp` auto-paginate into a new figure every
+    `n_row*n_col` tags once the initial grid fills up (its own docstring:
+    "If the data_tag becomes too long, it will automatically create a new
+    figure") -- replicated directly as one matplotlib figure per page.
+
+    Known return-value quirk, replicated exactly (not a bug to fix): real
+    MATLAB's `avg_psths{iP}`/`psths{iP}` are indexed only by plot-type
+    (`iP`), reassigned on every tag (`iT`) iteration -- so the returned
+    cell arrays only ever reflect the *last* tag processed, not all of
+    them. `LIM_LICK`/`LIM_SPD`/`LIM_PM`-style y-axis limits are applied by
+    the *caller* in real MATLAB (via `findobj(0,'tag','plot1')` etc.,
+    after the fact, across potentially multiple `plot_mpsths_table` calls)
+    -- not inside this function; use the returned `axes` array (row `iP`
+    = one psth type) the same way.
+
+    Returns (figs, axes, avg_psths, psths): `figs` is the list of page
+    figures, `axes` is a `[n_plots, n_tag]` object array, `avg_psths`/
+    `psths` are `[n_plots]` lists (last tag only, per the quirk above).
+    """
+    import matplotlib.pyplot as plt
+
+    from libbigtable.tabular_dataset import get_datanames
+    from libpopulation.plotting import _atitle
+
+    if isinstance(data_tags, str):
+        data_tags = [data_tags]
+    n_plots = len(cpsths)
+    errbar_type = "none" if individual_psths else "patch"
+
+    if base_sub_win is not None:
+        base_sub_win = np.atleast_2d(base_sub_win)
+        if base_sub_win.shape[0] != n_plots:
+            raise ValueError(f"# of plots ({n_plots}) and # of rows of base_sub_win ({base_sub_win.shape[0]}) should match")
+    if y_labels is not None and len(y_labels) != n_plots:
+        raise ValueError(f"# of y label should match # of distinct psths ({n_plots})")
+
+    n_tag = len(data_tags)
+    n_col_eff = n_col or n_tag
+    n_row_eff = n_row or 1
+    page_size = n_row_eff * n_col_eff
+
+    axes = np.full((n_plots, n_tag), None, dtype=object)
+    avg_psths: list = [None] * n_plots
+    psths_out: list = [None] * n_plots
+    figs = []
+
+    for page_start in range(0, n_tag, page_size):
+        tags_page = data_tags[page_start : page_start + page_size]
+        fig, page_axes = plt.subplots(
+            n_plots, len(tags_page), figsize=(4 * len(tags_page), 2.2 * n_plots), squeeze=False
+        )
+        figs.append(fig)
+
+        for j, tag in enumerate(tags_page):
+            i_t = page_start + j
+            print(f"retrieve datanames using {tag} ...")
+            dname, _mids, _sids = get_datanames(tb, tag, exact_match=exact_match)
+
+            for i_p in range(n_plots):
+                ax = page_axes[i_p, j]
+                axes[i_p, i_t] = ax
+
+                if not dname:
+                    warnings.warn(f"No datanames from tag {tag}")
+                    continue
+
+                basewin = base_sub_win[i_p, :] if base_sub_win is not None else None
+                filt_psth, _ = filter_psth(cpsths[i_p], dname, uk_filter, verbose=True)
+                if not filt_psth:
+                    continue
+
+                avg_psth, psths = plot_mpsths(
+                    filt_psth,
+                    ax=ax,
+                    individual_psths=individual_psths,
+                    errbar_type=errbar_type,
+                    x=x,
+                    show_legend=(i_p == 0),
+                    event_header=event_header,
+                    base_lim=basewin,
+                    check_ginfo=check_ginfo,
+                    homogenize=homogenize,
+                    subsample_x=subsample_x,
+                )
+                avg_psths[i_p] = avg_psth
+                psths_out[i_p] = psths
+
+                if i_p == 0:
+                    _atitle(ax, tag.replace("_", "\\_"))
+                if i_p != n_plots - 1:
+                    ax.set_xticklabels([])
+                if i_t == 0 and y_labels is not None:
+                    label = y_labels[i_p]
+                    ax.set_ylabel(label)
+                    if label.lower() == "lick":
+                        ax.set_ylim(0, 16)
+                        ax.set_yticks(np.arange(0, 17, 8))
+                        ax.set_ylabel("Lick (licks/s)")
+                    elif label.lower() in ("speed", "loc", "spd"):
+                        ax.set_ylim(0, 30)
+                        ax.set_yticks(np.arange(0, 31, 15))
+                        ax.set_ylabel("Speed (cm/s)")
+
+        fig.tight_layout()
+
+    return figs, axes, avg_psths, psths_out

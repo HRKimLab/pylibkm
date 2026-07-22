@@ -4,13 +4,13 @@
 # intentionally not ported from this category.
 from __future__ import annotations
 
+import dataclasses
+import re
 import warnings
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
-
-from libtimeseries.population import str2unitkey5
 
 # ReadCellDataByKey.m's sentinel for a 'TreatAsEmpty' field ('--' tokens).
 EMPTY_VAL = -987.654
@@ -69,6 +69,60 @@ def _normalize_header(header: list[str] | str) -> list[str]:
     return list(header)
 
 
+def extract_unit_info(unitkey: str) -> np.ndarray:
+    """Port of ExtractUnitInfo.m: the legacy TT/FP/BlackRock-quirk-aware
+    unitkey parser `read_cell_data_key` actually uses (not `str2unitkey5`
+    -- see that function's docstring for why this matters).
+
+    More lenient than `str2unitkey5`: MATLAB's
+    `sscanf(unitkey, 'm%ds%dr%de%du%d')` is a *partial* match -- it
+    consumes literal/`%d` fields left-to-right and simply stops (keeping
+    whatever it already parsed) the moment one doesn't match, rather than
+    requiring the whole string to match a known pattern. E.g.
+    'm110s3r1eu1' (malformed -- no digit between 'e' and 'u', confirmed
+    present in real lab data) parses to 3 fields (mid/sid/rid) before
+    stopping at 'e', giving `[110, 3, 1, -1, -1]` -- `str2unitkey5` fails
+    to parse this at all and returns all-NaN, which is what surfaced this
+    difference (a real "incorrect subject number" crash reading
+    `ramping_fp_v3.dat`, confirmed against real MATLAB via the MATLAB MCP
+    tool: `ExtractUnitInfo('m110s3r1eu1')` returns exactly
+    `monkid=110 cellid=3 runid=1 electid=-1 unitid=-1`).
+
+    Returns a `[5]` array (single-key only, unlike `str2unitkey5`'s
+    always-`[n, 5]` convention -- matches `ExtractUnitInfo.m`'s own
+    single-string-at-a-time signature).
+    """
+    key = unitkey
+    if "TT" in key:
+        for n in "23456789":
+            key = key.replace(f"_{n}_0", "_0")
+    key = key.replace("_FP", "e").replace("FP", "e")
+    key = key.replace("_TT", "e").replace("TT", "e")
+    key = key.replace("_0", "u").replace("_", "u")
+    if "," in key:
+        key = key[: key.index(",")]
+
+    # sscanf(key, 'm%ds%dr%de%du%d'): partial match, stop at first failure.
+    parsed: list[int] = []
+    pos = 0
+    for prefix in "msreu":
+        if pos >= len(key) or key[pos] != prefix:
+            break
+        m = re.match(r"-?\d+", key[pos + 1 :])
+        if not m:
+            break
+        parsed.append(int(m.group()))
+        pos += 1 + m.end()
+
+    if len(parsed) == 3:
+        parsed += [-1, -1]
+    elif len(parsed) != 5:
+        warnings.warn(f"Failed to interpret unitkey {unitkey}")
+        parsed = [-1, -1, -1, -1, -1]
+
+    return np.array(parsed, dtype=float)
+
+
 def read_cell_data_key(
     fpath: str | Path,
     header: list[str] | str | None,
@@ -80,7 +134,15 @@ def read_cell_data_key(
     Reads one accumulated result file: first column is a unitkey string,
     the rest are numeric. Returns (data, nkey5, header) where data is
     [n_row, n_col-1] (excludes the unitkey column) and nkey5 is
-    [n_row, 5] (mid, sid, rid, eid, uid), parsed via str2unitkey5.
+    [n_row, 5] (mid, sid, rid, eid, uid), parsed via `extract_unit_info`
+    (real MATLAB's own `ReadCellDataKey.m` uses `ExtractUnitInfo`, not
+    `str2unitkey5` -- an earlier round of this port used `str2unitkey5`
+    here instead, on the reasoning that current real `.dat` files already
+    match its format directly; a real caller with genuinely malformed
+    dataname strings in a real file later proved that assumption wrong
+    (`ExtractUnitInfo`'s more lenient partial-match parsing succeeds where
+    `str2unitkey5` fails outright) -- see `extract_unit_info`'s docstring
+    for the concrete example, confirmed against real MATLAB).
 
     header=None (or a single-element list) triggers auto-reading the first
     line of the file as the header, matching MATLAB's
@@ -140,7 +202,7 @@ def read_cell_data_key(
         )
         data = data[:, : (n_col - 1)]
 
-    nkey5 = str2unitkey5(keys)
+    nkey5 = np.array([extract_unit_info(k) for k in keys]) if keys else np.zeros((0, 5))
     return data, nkey5, header
 
 
@@ -411,3 +473,46 @@ def store_results(
     # ONE_FILE mode always appends (fopen_option='a' unconditionally in
     # StoreResults.m); the header is only (re)written when the file is new.
     _write_result_row(fpath, header, unitkey, row, append=True)
+
+
+def transfer_beh_to_neurons(pop: PopulationData, b_beh: np.ndarray, *, verbose: bool = True) -> PopulationData:
+    """Port of transfer_beh_to_neurons.m: copies every non-key column from
+    each behavior row (`b_beh`, `eid==-1 and uid==-1` rows) onto every row
+    (typically neuron rows) sharing the same `(mid, sid, rid)`.
+
+    KEY_COLS is hardcoded to the first 5 columns (`[0:5]`) rather than
+    taken as a parameter -- every real caller found uses `1:5` (MATLAB
+    1-based, confirmed via the MATLAB MCP tool), matching this project's
+    own established "first 5 columns are always the unitkey5" convention
+    used everywhere else (e.g. `pop.apd[:, :5]`).
+
+    Known deviation to replicate, not fix: MATLAB's
+    `bBehRes = any(aPD(bBeh,:), 1)` treats NaN as truthy in `any()` --
+    ported as `(beh_rows != 0) | isnan(beh_rows)`, not a plain
+    `beh_rows != 0` check, so an all-NaN behavior column still counts as
+    a "behavior result" column to copy. Also: the printed
+    "...to %d neurons" count includes the behavior row itself (it
+    trivially matches its own mid/sid/rid) -- real MATLAB's literal
+    behavior, not corrected here.
+    """
+    apd = pop.apd.copy()
+    b_beh = np.asarray(b_beh, dtype=bool)
+
+    beh_rows = apd[b_beh, :]
+    b_beh_res = np.any((beh_rows != 0) | np.isnan(beh_rows), axis=0)
+    b_beh_res[:5] = False
+
+    for i_b in np.flatnonzero(b_beh):
+        b_member = np.all(apd[:, :3] == apd[i_b, :3], axis=1)
+        n_match = int(np.count_nonzero(b_member))
+        if verbose and n_match > 0:
+            print(
+                f"transfer m{int(apd[i_b, 0])}s{int(apd[i_b, 1])}r{int(apd[i_b, 2])} "
+                f"behavior results to {n_match} neurons"
+            )
+        for i_n in np.flatnonzero(b_member):
+            if i_n == i_b:
+                continue
+            apd[i_n, b_beh_res] = apd[i_b, b_beh_res]
+
+    return dataclasses.replace(pop, apd=apd)

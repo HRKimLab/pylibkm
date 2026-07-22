@@ -115,8 +115,8 @@ def is_sk_member(unitnames: list[str], sk_filter: str | list[str]) -> np.ndarray
     (searched against every name) or a list of patterns (a name matches
     if any pattern matches it)."""
     if isinstance(sk_filter, str):
-        return np.array([bool(re.search(sk_filter, name)) for name in unitnames])
-    return np.array([any(re.search(pat, name) for pat in sk_filter) for name in unitnames])
+        return np.array([bool(re.search(sk_filter, name)) for name in unitnames], dtype=bool)
+    return np.array([any(re.search(pat, name) for pat in sk_filter) for name in unitnames], dtype=bool)
 
 
 def _is_numeric_array_like(x) -> bool:

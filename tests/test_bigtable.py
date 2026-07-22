@@ -40,6 +40,24 @@ requesting only its 1st output (data) when generating the
 Python-writes-MATLAB-reads fixture; doesn't affect the port itself since
 Python's own read_cell_data_key derives nkey5 independently via
 str2unitkey5, never through that code path.
+
+extract_unit_info (ExtractUnitInfo.m -- what read_cell_data_key actually
+uses for nkey5, swapped in from str2unitkey5 after a real DARamping
+population-analysis run hit a genuine parsing difference between the two
+-- see read_cell_data_key's docstring) is tested against
+ref_extract_unit_info.mat: 5 real/representative unitkey strings run
+through the real MATLAB ExtractUnitInfo.m via the MATLAB MCP tool,
+including the malformed 'm110s3r1eu1' found in real data
+(Z:\\UchidaLab_repos\\HyungGoo\\Analysis\\110\\ramping_fp_v3.dat) that
+exposed the difference, and the TT-suffix double-substitution case
+('m4s29r1_TT2_02' vs 'm4s29r1_TT2_2_02', both expected to parse to the
+same key).
+
+transfer_beh_to_neurons is tested with synthetic, hand-verified data
+(not a MATLAB fixture) -- it's a straightforward row-copy operation with
+no numerically interesting edge cases beyond what's already covered by
+the NaN-is-truthy-in-any() note in its own docstring, which the test
+does exercise directly.
 """
 import warnings
 from pathlib import Path
@@ -50,11 +68,14 @@ from scipy.io import loadmat
 
 from libbigtable.population_data import (
     EMPTY_VAL,
+    PopulationData,
     ResultSpec,
+    extract_unit_info,
     load_population_data,
     read_cell_data_key,
     save_results,
     store_results,
+    transfer_beh_to_neurons,
 )
 
 FIXDIR = Path(__file__).parent / "fixtures"
@@ -254,3 +275,58 @@ def test_store_results_creates_missing_directory(tmp_path):
 def test_store_results_key_files_mode_not_implemented(tmp_path):
     with pytest.raises(NotImplementedError, match="ONE_FILE"):
         store_results(tmp_path, "out.dat", "m1s1r1", ["CELL", "A"], [1.0], file_tag="tag")
+
+
+def test_extract_unit_info_matches_matlab():
+    ref = loadmat(FIXDIR / "ref_extract_unit_info.mat", squeeze_me=True)
+    names = [str(n) for n in ref["names"]]
+    expected = ref["uk_mat"]
+
+    for name, exp_row in zip(names, expected):
+        np.testing.assert_allclose(extract_unit_info(name), exp_row)
+
+
+def test_extract_unit_info_well_formed_matches_str2unitkey5_convention():
+    """m183s14r1e3u1 is a normal, fully-specified name -- both parsers
+    should agree (confirmed against the real fixture above too)."""
+    np.testing.assert_allclose(extract_unit_info("m183s14r1e3u1"), [183, 14, 1, 3, 1])
+
+
+def test_transfer_beh_to_neurons_copies_to_matching_neurons():
+    apd = np.array(
+        [
+            [1, 1, 1, -1, -1, 100.0, np.nan],  # behavior row
+            [1, 1, 1, 1, 1, np.nan, np.nan],  # neuron, same session
+            [1, 1, 1, 2, 1, np.nan, np.nan],  # neuron, same session, 2nd electrode
+            [1, 2, 1, -1, -1, 200.0, np.nan],  # unrelated behavior row
+        ]
+    )
+    pop = PopulationData(apd=apd, colname=["m", "s", "r", "e", "u", "beh_val", "other"], col={}, col2res=np.zeros(7))
+    b_beh = (apd[:, 3] == -1) & (apd[:, 4] == -1)
+
+    new_pop = transfer_beh_to_neurons(pop, b_beh, verbose=False)
+
+    np.testing.assert_allclose(new_pop.apd[1, 5], 100.0)  # neuron row got the behavior value
+    np.testing.assert_allclose(new_pop.apd[2, 5], 100.0)
+    np.testing.assert_allclose(new_pop.apd[0, 5], 100.0)  # behavior row itself unaffected (still 100)
+    assert new_pop.apd[3, 5] == 200.0  # unrelated session untouched
+
+
+def test_transfer_beh_to_neurons_nan_column_still_counts_as_beh_res():
+    """Known deviation to replicate: MATLAB's any(aPD(bBeh,:),1) treats
+    NaN as truthy, so an all-NaN behavior column still gets copied (as
+    NaN) rather than being excluded as "no real behavior result"."""
+    apd = np.array(
+        [
+            [1, 1, 1, -1, -1, np.nan],  # behavior row, all-NaN result column
+            [1, 1, 1, 1, 1, 999.0],  # neuron row, starts with a real value
+        ]
+    )
+    pop = PopulationData(apd=apd, colname=["m", "s", "r", "e", "u", "val"], col={}, col2res=np.zeros(6))
+    b_beh = (apd[:, 3] == -1) & (apd[:, 4] == -1)
+
+    new_pop = transfer_beh_to_neurons(pop, b_beh, verbose=False)
+
+    # the neuron's real value (999.0) got overwritten with NaN, since the
+    # all-NaN behavior column still counted as a "behavior result" column
+    assert np.isnan(new_pop.apd[1, 5])
