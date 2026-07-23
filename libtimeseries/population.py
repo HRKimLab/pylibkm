@@ -455,6 +455,29 @@ def _brighter3(cmap):
     return out
 
 
+def select_representative_psths(psths: dict, per_subject: int) -> tuple[dict, int]:
+    """Port of select_representative_psths.m: pick the first `per_subject`
+    psths (ascending unitkey5 sort order) for each unique subject (mid),
+    to avoid pseudo-replication when averaging across sessions from the
+    same animal. Returns (psths_out, n_subject)."""
+    names = list(psths.keys())
+    ukey = str2unitkey5(names)
+    order = np.lexsort(tuple(ukey[:, c] for c in range(ukey.shape[1] - 1, -1, -1)))
+    names_sorted = [names[i] for i in order]
+    mids = ukey[order, 0]
+
+    unq_mids = np.unique(mids)
+    out = {}
+    for mid in unq_mids:
+        idx = np.flatnonzero(mids == mid)
+        n_ses = min(idx.size, per_subject)
+        if n_ses != per_subject:
+            warnings.warn(f"m{int(mid)} has {n_ses} (< {per_subject}) representative psths")
+        for i in idx[:n_ses]:
+            out[names_sorted[i]] = psths[names_sorted[i]]
+    return out, int(unq_mids.size)
+
+
 def plot_mpsths(
     cpsth: dict,
     *,
@@ -473,6 +496,7 @@ def plot_mpsths(
     grp_lim: int = 10,
     adjust_x_anyway: bool = False,
     check_ginfo: bool = True,
+    per_subject: int | None = None,
 ):
     """Port of libtimeseries/plot_mpsths.m. Statistical testing
     (test_diff/test_timediff/btw_grp_test='paired'/x_base, which MATLAB's
@@ -480,6 +504,11 @@ def plot_mpsths(
     compute_avggrp never implements it, consistent with the existing
     scope decision (see CLAUDE.md); the mean/SEM this function displays
     doesn't depend on it.
+
+    `per_subject` (see select_representative_psths) picks the first N
+    psths per subject before averaging, to avoid pseudo-replication when
+    a subject contributes multiple sessions -- title then reports
+    `nS=<n_subject>` alongside n/nHo/nTot/nG, matching real MATLAB.
     """
     import matplotlib.pyplot as plt
 
@@ -506,9 +535,16 @@ def plot_mpsths(
         ax.set_title(f"n=0/nHo=0/nTot={n_tot_psths} (nG={n_grp})")
         return None, psths
 
+    n_subject = None
+    if per_subject is not None:
+        psths, n_subject = select_representative_psths(psths, per_subject)
+
     names, psth_list = sort_psth_structs(psths)
     n_psth = len(names)
-    ax.set_title(f"n={n_psth}/nHo={n_homogenized}/nTot={n_tot_psths} (nG={n_grp})")
+    if n_subject is None:
+        ax.set_title(f"n={n_psth}/nHo={n_homogenized}/nTot={n_tot_psths} (nG={n_grp})")
+    else:
+        ax.set_title(f"n={n_psth}/nHo={n_homogenized}/nTot={n_tot_psths} (nS={n_subject},nG={n_grp})")
 
     line_color = get_cmap(n_grp)
 

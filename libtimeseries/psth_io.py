@@ -261,6 +261,59 @@ def load_psth_fpaths(fpaths) -> dict:
     return combined
 
 
+def load_all_psths(datanames, fname: str, repo_roots: dict[str, str]) -> dict:
+    """Port of load_all_psths.m: load specific psths referred to by
+    'repo_dataname' strings (e.g. 'HyungGoo2_m213s47r1'), for datasets
+    that span multiple lab repos. Unlike load_psth_fpaths/load_psth_files,
+    `datanames` are NOT filters -- each entry pins down exactly which
+    file+pattern to search, since a single analysis can combine sessions
+    from physically different repo roots.
+
+    `repo_roots` replaces real MATLAB's ambient `EXP_ROOT` containers.Map
+    lookup (lab-network path-resolution infrastructure, not portable --
+    same category as EXP_ROOT/VirMEn_Def elsewhere in this port): pass
+    the repo name -> analysis-root-directory mapping explicitly, e.g.
+    {'HyungGoo2': r'Z:\...\HyungGoo2\Analysis\', 'Aleeza': r'Z:\...\Aleeza\Analysis\'}.
+
+    Matches real MATLAB's per-name regex membership test (`regexp(cF,
+    dname)`, an unanchored *search*, not a full match) rather than exact
+    string equality, and its "load only if the file path differs from
+    the previous load" caching (real files can hold many datanames, so
+    consecutive same-file entries in `datanames` avoid redundant reads).
+    """
+    out: dict = {}
+    prev_fpath = None
+    prev_loaded: dict = {}
+    for repo_dname in datanames:
+        if "_" not in repo_dname:
+            warnings.warn(f"Cannot process repo_dname {repo_dname}")
+            continue
+        repo, dname = repo_dname.split("_", 1)
+        if not repo or not dname:
+            warnings.warn(f"Cannot process repo_dname {repo_dname}")
+            continue
+        if repo not in repo_roots:
+            raise ValueError(f"{repo} is not a valid repo id (not in repo_roots)")
+
+        from .population import str2unitkey5
+
+        mid = int(str2unitkey5([dname])[0, 0])
+        fpath = str(Path(repo_roots[repo]) / str(mid) / fname)
+
+        if fpath != prev_fpath:
+            if not Path(fpath).exists():
+                continue
+            prev_loaded = load_psth(fpath)
+            prev_fpath = fpath
+
+        matched = [name for name in prev_loaded if re.search(dname, name)]
+        for name in matched:
+            if name in out:
+                raise ValueError(f"{name} already exists in the combined psths")
+            out[name] = prev_loaded[name]
+    return out
+
+
 def save_psth(fpath, psth, name: str, *, save_raw: bool = False) -> None:
     """Port of asave_psth.m. Saves `psth` (Psth or PsthMD) under variable
     name `name` into `fpath`, preserving any other psths already saved
