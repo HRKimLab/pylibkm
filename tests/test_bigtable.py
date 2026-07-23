@@ -312,10 +312,17 @@ def test_transfer_beh_to_neurons_copies_to_matching_neurons():
     assert new_pop.apd[3, 5] == 200.0  # unrelated session untouched
 
 
-def test_transfer_beh_to_neurons_nan_column_still_counts_as_beh_res():
-    """Known deviation to replicate: MATLAB's any(aPD(bBeh,:),1) treats
-    NaN as truthy, so an all-NaN behavior column still gets copied (as
-    NaN) rather than being excluded as "no real behavior result"."""
+def test_transfer_beh_to_neurons_all_nan_column_is_not_a_beh_res():
+    """Confirmed empirically via the MATLAB MCP tool (any(NaN),
+    any([NaN NaN NaN]), any([0 NaN 0]) all return 0/false): MATLAB's
+    any() treats NaN as falsy, not truthy. An all-NaN behavior column
+    must NOT be treated as a "behavior result" column -- a neuron row's
+    real (non-behavior-sourced) value in that column must survive
+    untouched. (An earlier version of this port got this backwards --
+    see population_data.py's docstring -- which silently wiped out real
+    neuron-only data, e.g. fr_norm.dat/ramping_fp_v2.dat columns, for any
+    dataset with enough neuron-only result columns to make an all-NaN
+    behavior column common.)"""
     apd = np.array(
         [
             [1, 1, 1, -1, -1, np.nan],  # behavior row, all-NaN result column
@@ -327,6 +334,6 @@ def test_transfer_beh_to_neurons_nan_column_still_counts_as_beh_res():
 
     new_pop = transfer_beh_to_neurons(pop, b_beh, verbose=False)
 
-    # the neuron's real value (999.0) got overwritten with NaN, since the
-    # all-NaN behavior column still counted as a "behavior result" column
-    assert np.isnan(new_pop.apd[1, 5])
+    # the neuron's real value must survive: an all-NaN behavior column is
+    # NOT a "behavior result" column in real MATLAB
+    assert new_pop.apd[1, 5] == 999.0

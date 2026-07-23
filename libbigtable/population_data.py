@@ -486,20 +486,30 @@ def transfer_beh_to_neurons(pop: PopulationData, b_beh: np.ndarray, *, verbose: 
     own established "first 5 columns are always the unitkey5" convention
     used everywhere else (e.g. `pop.apd[:, :5]`).
 
-    Known deviation to replicate, not fix: MATLAB's
-    `bBehRes = any(aPD(bBeh,:), 1)` treats NaN as truthy in `any()` --
-    ported as `(beh_rows != 0) | isnan(beh_rows)`, not a plain
-    `beh_rows != 0` check, so an all-NaN behavior column still counts as
-    a "behavior result" column to copy. Also: the printed
-    "...to %d neurons" count includes the behavior row itself (it
-    trivially matches its own mid/sid/rid) -- real MATLAB's literal
+    Real MATLAB's `bBehRes = any(aPD(bBeh,:), 1)`: confirmed empirically
+    via the MATLAB MCP tool (`any(NaN)`, `any([NaN NaN NaN])`,
+    `any([0 NaN 0])` all return 0/false) that MATLAB's `any()` treats NaN
+    as falsy, same as a plain `!= 0` check -- NOT truthy, contrary to an
+    earlier version of this port's documented "known deviation" here
+    (untested against a genuinely all-NaN behavior column at the time;
+    caught once a dataset with many more neuron-only result columns,
+    e.g. protocol_specific/DARamping/pop_DASensor_ramping.py's fr_/tp_/
+    tpp_/ss_/etc., made an all-NaN behavior column common enough to
+    surface real, wrong data -- an all-NaN column was being copied onto
+    every matching neuron row, wiping out valid neuron-only data). Ported
+    as `(beh_rows != 0) & ~isnan(beh_rows)`, NOT a plain `beh_rows != 0`
+    -- NumPy's `!=` returns True for NaN vs anything (NaN is never equal
+    to anything, including via `!=`), the opposite of what's needed here;
+    isnan() must be excluded explicitly to match MATLAB's any(). Also:
+    the printed "...to %d neurons" count includes the behavior row itself
+    (it trivially matches its own mid/sid/rid) -- real MATLAB's literal
     behavior, not corrected here.
     """
     apd = pop.apd.copy()
     b_beh = np.asarray(b_beh, dtype=bool)
 
     beh_rows = apd[b_beh, :]
-    b_beh_res = np.any((beh_rows != 0) | np.isnan(beh_rows), axis=0)
+    b_beh_res = np.any((beh_rows != 0) & ~np.isnan(beh_rows), axis=0)
     b_beh_res[:5] = False
 
     for i_b in np.flatnonzero(b_beh):

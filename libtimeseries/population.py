@@ -6,7 +6,6 @@
 import dataclasses
 import re
 import warnings
-from collections import Counter
 
 import numpy as np
 
@@ -197,6 +196,17 @@ def adjust_psth_range(x, psth: Psth, adjust_anyway: bool = False):
 # --- homogenize_psths.m --------------------------------------------------
 
 
+def _mode_smallest_tie(vals: np.ndarray) -> float:
+    """MATLAB mode()-compatible reduction: the most-frequent value, ties
+    broken toward the smallest candidate (MATLAB's own documented mode()
+    tie-break rule). NaN-safe (NaNs excluded before counting)."""
+    vals = vals[~np.isnan(vals)]
+    if vals.size == 0:
+        return np.nan
+    uniq, counts = np.unique(vals, return_counts=True)  # np.unique sorts ascending
+    return float(uniq[counts == counts.max()][0])
+
+
 def homogenize_psths(
     cpsth: dict,
     *,
@@ -212,11 +222,27 @@ def homogenize_psths(
     real-caller search across all of Z:\\km_lab that `use_subgrp_psths` is
     never actually set to 1 anywhere, only appearing in this function's
     own parameter definition -- dead code in practice, not just unexercised
-    by the demo). The `ginfo` consistency check is done by grouping on
-    `(n_grp, unq_grp_label tuple)` and picking the most common combination
-    (Python-native `collections.Counter`), rather than replicating MATLAB's
-    specific ASCII-sum hash-encoding scheme -- same behavior, different
-    mechanism (see CLAUDE.md).
+    by the demo).
+
+    The `ginfo` consistency check replicates real MATLAB's exact
+    ASCII-sum hash-encoding scheme: `grp_hash = sum(ord(c) for c in
+    ''.join(unq_grp_label)) * 10000 + n_grp` per psth, then the *modal*
+    `grp_hash` across all psths (MATLAB's `mode()`, ties broken toward
+    the smallest hash value) becomes the accepted pattern -- a psth is
+    kept only on an *exact* hash match, not just a matching `n_grp`.
+    An earlier version of this port instead grouped by `(n_grp,
+    unq_grp_label tuple)` via Python's `collections.Counter`, on the
+    (wrong) assumption that "same behavior, different mechanism" would
+    always agree with MATLAB's own tie-break -- a real, visible bug: for
+    `pop_DASensor_ramping.py`'s `VR_REW_SIZE2` tag, 9 sessions split into
+    a genuine 4-vs-4 tie between two label patterns
+    (`Rew=8/46` vs `Rew=25/150`), and `Counter.most_common()`'s
+    insertion-order tie-break picked the *other* 4-session group than
+    MATLAB's `mode()` did -- averaging over a materially different
+    subject set, not just a cosmetic difference (confirmed via the
+    MATLAB MCP tool: real MATLAB's own `homogenize_psths.m` source
+    literally computes `grplabel_hashs(iR) = sum(double(cat(2,
+    ginfo.unq_grp_label{:})))`, matching what's implemented here).
 
     Returns (psths, x, n_grp, flist, b_valid) -- psths is a dict of just
     the homogenized/valid psths (matches MATLAB's `repack=1` default).
@@ -243,7 +269,7 @@ def homogenize_psths(
         x = first.x.copy()
 
     n_grps = np.full(n_psth, np.nan)
-    group_keys = [None] * n_psth
+    grp_hash_vals = np.full(n_psth, np.nan)
     for i, p in enumerate(psth_list):
         if p is None:
             warnings.warn(f"homogenize_psths(): psth {flist[i]} is empty.")
@@ -259,22 +285,31 @@ def homogenize_psths(
         label_tuple = None
         if isinstance(p.ginfo, dict) and "unq_grp_label" in p.ginfo:
             label_tuple = tuple(str(s) for s in np.atleast_1d(p.ginfo["unq_grp_label"]))
-        group_keys[i] = (int(n_grps[i]), label_tuple if check_ginfo else None)
 
-    # pick the most common (n_grp, label) combination -- ties break toward
-    # whichever Counter.most_common encounters first (deterministic, but
-    # not guaranteed to match MATLAB's mode() tie-break exactly).
+        if check_ginfo:
+            if label_tuple is not None:
+                ascii_hash = sum(ord(c) for c in "".join(label_tuple))
+                grp_hash_vals[i] = ascii_hash * 10000 + n_grps[i]
+            # else stays NaN -- matches real MATLAB's "exclude ... ginfo is
+            # empty (cannot check ginfo homogeneity)" branch (n_hashs stays
+            # NaN there too, so this psth can never match the chosen hash).
+        else:
+            grp_hash_vals[i] = n_grps[i]  # hash contribution is 0 when check_ginfo is off
+
+    # pick the modal grp_hash (real MATLAB's mode(), ties broken toward the
+    # smallest hash value -- see _mode_smallest_tie and this function's
+    # docstring for why this must match MATLAB's exact tie-break, not just
+    # "some" most-common selection).
     if n_grp is None:
-        counts = Counter(k for k in group_keys if k is not None)
-        if not counts:
+        grp_hash = _mode_smallest_tie(grp_hash_vals)
+        if np.isnan(grp_hash):
             return {}, x, 0, flist, np.zeros(n_psth, dtype=bool)
-        chosen_key = counts.most_common(1)[0][0]
-        n_grp = chosen_key[0]
+        n_grp = int(grp_hash % 10000)
         if n_grp > 1:
             print(f"Use number of groups = {n_grp} for PSTHs")
     else:
-        counts = Counter(k for k in group_keys if k is not None and k[0] == n_grp)
-        chosen_key = counts.most_common(1)[0][0] if counts else (n_grp, None)
+        mask = ~np.isnan(grp_hash_vals) & (n_grps == n_grp)
+        grp_hash = _mode_smallest_tie(grp_hash_vals[mask]) if np.any(mask) else np.nan
         if n_grp > 1:
             print(f"Use number of groups = {n_grp} for PSTHs")
 
@@ -286,7 +321,7 @@ def homogenize_psths(
             continue
         new_p, b_match = adjust_psth_range(x, p, adjust_x_anyway)
         adjusted[i] = new_p
-        if group_keys[i] == chosen_key and b_match:
+        if not np.isnan(grp_hash) and grp_hash_vals[i] == grp_hash and b_match:
             b_valid[i] = True
         else:
             print(f"grp hash does not match. exclude {flist[i]}")
@@ -497,6 +532,7 @@ def plot_mpsths(
     adjust_x_anyway: bool = False,
     check_ginfo: bool = True,
     per_subject: int | None = None,
+    grp_xlim=None,
 ):
     """Port of libtimeseries/plot_mpsths.m. Statistical testing
     (test_diff/test_timediff/btw_grp_test='paired'/x_base, which MATLAB's
@@ -509,6 +545,14 @@ def plot_mpsths(
     psths per subject before averaging, to avoid pseudo-replication when
     a subject contributes multiple sessions -- title then reports
     `nS=<n_subject>` alongside n/nHo/nTot/nG, matching real MATLAB.
+
+    `grp_xlim` ([n_grp, 2], NaN-able) is a pure pass-through to plot_psma
+    (real MATLAB's plot_mpsths.m does the same -- the actual per-group
+    x-window clip lives in plot_psma.m, not here). NaN in a row means
+    "show nothing for this group on this axis" (MATLAB's own `x <
+    grp_xlim(iG,2)` comparison is false for a NaN bound, same IEEE754
+    semantics as NumPy) -- used to split one multi-group psth's groups
+    across several separately-drawn axes, not as an "unlimited" sentinel.
     """
     import matplotlib.pyplot as plt
 
@@ -559,6 +603,7 @@ def plot_mpsths(
                 event_header=tmp_header,
                 subsample_x=subsample_x,
                 show_legend=False,
+                grp_xlim=grp_xlim,
             )
 
     comb_means = np.full((n_psth * n_grp, x.size), np.nan)
@@ -593,6 +638,7 @@ def plot_mpsths(
             show_legend=show_legend,
             event_header=event_header,
             subsample_x=subsample_x,
+            grp_xlim=grp_xlim,
         )
         ax.axvline(0, color="k", linestyle=":", linewidth=0.5)
         ax.axhline(0, color="k", linestyle=":", linewidth=0.5)
@@ -903,6 +949,7 @@ def plot_mpsths_table(
     x=None,
     uk_filter=None,
     base_sub_win=None,
+    v_col=None,
 ):
     """Port of plot_mpsths_table.m: a battery of average PSTHs, one column
     per data tag (`data_tags`), one row per psth dict in `cpsths` (e.g.
@@ -930,6 +977,12 @@ def plot_mpsths_table(
     -- not inside this function; use the returned `axes` array (row `iP`
     = one psth type) the same way.
 
+    `v_col` ([n_plots], real MATLAB's `panel` 'v'-pack relative-height
+    weights, e.g. `[1/4, 1/4, 1/3]` -- confirmed via source read that
+    these need not sum to 1, just relative weights) sets each page's
+    per-row height ratio via matplotlib's `gridspec_kw={"height_ratios":
+    ...}`, the direct equivalent.
+
     Returns (figs, axes, avg_psths, psths): `figs` is the list of page
     figures, `axes` is a `[n_plots, n_tag]` object array, `avg_psths`/
     `psths` are `[n_plots]` lists (last tag only, per the quirk above).
@@ -950,6 +1003,10 @@ def plot_mpsths_table(
             raise ValueError(f"# of plots ({n_plots}) and # of rows of base_sub_win ({base_sub_win.shape[0]}) should match")
     if y_labels is not None and len(y_labels) != n_plots:
         raise ValueError(f"# of y label should match # of distinct psths ({n_plots})")
+    if v_col is not None:
+        v_col = [float(v) for v in v_col]
+        if len(v_col) != n_plots:
+            raise ValueError(f"v_col should have same # of elements as # of plots ({n_plots})")
 
     n_tag = len(data_tags)
     n_col_eff = n_col or n_tag
@@ -961,10 +1018,12 @@ def plot_mpsths_table(
     psths_out: list = [None] * n_plots
     figs = []
 
+    gridspec_kw = {"height_ratios": v_col} if v_col is not None else None
     for page_start in range(0, n_tag, page_size):
         tags_page = data_tags[page_start : page_start + page_size]
         fig, page_axes = plt.subplots(
-            n_plots, len(tags_page), figsize=(4 * len(tags_page), 2.2 * n_plots), squeeze=False
+            n_plots, len(tags_page), figsize=(4 * len(tags_page), 2.2 * n_plots), squeeze=False,
+            gridspec_kw=gridspec_kw,
         )
         figs.append(fig)
 
@@ -1003,7 +1062,12 @@ def plot_mpsths_table(
                 psths_out[i_p] = psths
 
                 if i_p == 0:
-                    _atitle(ax, tag.replace("_", "\\_"))
+                    # unlike MATLAB's default TeX-interpreter titles (where a
+                    # bare "_" triggers subscripting, hence real MATLAB's own
+                    # underscore-escaping), matplotlib's plain (non-mathtext)
+                    # ax.annotate text has no such special-casing -- escaping
+                    # here would render a literal backslash instead.
+                    _atitle(ax, tag)
                 if i_p != n_plots - 1:
                     ax.set_xticklabels([])
                 if i_t == 0 and y_labels is not None:

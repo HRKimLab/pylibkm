@@ -468,6 +468,31 @@ def test_corr_n_counts_pairwise_valid():
     assert n == 2
 
 
+def test_corr_n_spearman_exact_p_matches_matlab_small_n():
+    """N<=9 Spearman p-values must use real MATLAB's exact permutation
+    method, not scipy's asymptotic t-approximation -- confirmed via the
+    MATLAB MCP tool (corr(x,y,'type','Spearman'), real R2025b): for
+    n=8, r=0.642857 -> p=0.096181 (scipy's asymptotic approx gives
+    ~0.0856, a real, previously-undetected mismatch); for n=9, r=0.4 ->
+    p=0.291193. Ranks are constructed directly (rank permutations, no
+    ties) so the exact rho is achieved precisely."""
+    # n=8: identity vs a specific permutation achieving rho=0.642857 (D2=30)
+    x8 = np.arange(1, 9, dtype=float)
+    y8 = np.array([1, 2, 3, 6, 7, 8, 4, 5], dtype=float)
+    r8, p8, n8 = corr_n(x8, y8)
+    assert n8 == 8
+    np.testing.assert_allclose(r8, 0.642857, atol=1e-5)
+    np.testing.assert_allclose(p8, 0.096181, atol=1e-5)
+
+    # n=9: identity vs a permutation achieving rho=0.4 (D2=72)
+    x9 = np.arange(1, 10, dtype=float)
+    y9 = np.array([1, 2, 4, 7, 8, 9, 5, 6, 3], dtype=float)
+    r9, p9, n9 = corr_n(x9, y9)
+    assert n9 == 9
+    np.testing.assert_allclose(r9, 0.4, atol=1e-5)
+    np.testing.assert_allclose(p9, 0.291193, atol=1e-5)
+
+
 def test_test_same_dist_par_raises_not_implemented():
     with pytest.raises(NotImplementedError):
         _test_same_dist([1.0, 2.0, 3.0], [1.0, 1.0, 2.0], test_type="par")

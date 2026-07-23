@@ -331,6 +331,51 @@ def plot_events_on_raster(ax, events, trigger, grpid, idx_trials, event_header):
         ax.plot(x[valid], y[valid], marker, color=color, markersize=msize, linestyle="none")
 
 
+def draw_refs(b_diag, x_ref=None, y_ref=None, ax=None):
+    """Port of libutil/draw_refs.m: draw vertical/horizontal reference
+    lines (and optionally a diagonal). Only `b_diag in (0, 1)` are
+    implemented -- `b_diag=2` (the +/- diagonal variant) has no real
+    caller found in this port. `x_ref`/`y_ref` of None matches MATLAB's
+    "argument not given" (draws a single reference line at 0); an array
+    containing only NaN matches MATLAB's `all(isnan(x_ref))` (draws no
+    line at all) -- these are different from each other, same as real
+    MATLAB.
+    """
+    import matplotlib.pyplot as plt
+
+    ax = ax or plt.gca()
+    xl, yl = ax.get_xlim(), ax.get_ylim()
+
+    if b_diag == 1:
+        lo = min(xl[0], yl[0])
+        hi = max(xl[1], yl[1])
+        ax.plot([lo, hi], [lo, hi], color="k")
+    elif b_diag not in (0,):
+        raise NotImplementedError("draw_refs: only b_diag in (0, 1) is implemented")
+
+    if x_ref is None:
+        ax.axvline(0, color="k")
+    else:
+        x_ref = np.atleast_1d(np.asarray(x_ref, dtype=float))
+        if not np.all(np.isnan(x_ref)):
+            for xv in x_ref:
+                if not np.isnan(xv):
+                    ax.axvline(xv, color="k")
+
+    if y_ref is None:
+        ax.axhline(0, color="k")
+    else:
+        y_ref = np.atleast_1d(np.asarray(y_ref, dtype=float))
+        if not np.all(np.isnan(y_ref)):
+            for yv in y_ref:
+                if not np.isnan(yv):
+                    ax.axhline(yv, color="k")
+
+    ax.set_xlim(xl)
+    ax.set_ylim(yl)
+    return ax
+
+
 def shade_plot(ax, tws, py=(0.9, 1.0), cmap=None):
     """Port of libutil/shade_plot.m: shade time window(s) on `ax`."""
     tws = np.atleast_2d(np.asarray(tws, dtype=float))

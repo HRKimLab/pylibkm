@@ -205,14 +205,36 @@ in/out list and design rationale.
 `libutil/`: a separate top-level package (mirrors the MATLAB folder
 layout). Previously scoped as needing no module at all (see "Scope"
 below -- everything real was either inlinable elsewhere or had no real
-caller). `fullfact_vararg.m` is the first genuine exception: a real
+caller). `fullfact_vararg.m` was the first genuine exception: a real
 dependency of `protocol_specific/DARamping/`'s `VS_FILT`/etc.
-construction.
+construction. `split_axes.m` is a second: a real MATLAB subplot-position-
+splitter (subdivides an existing axes' bounding box into an h x v grid of
+new axes) that an earlier round wrongly called "purely cosmetic" and
+approximated ad hoc per call site (e.g. `pop_DASensor_ramping.py`'s
+`fig_beh`/`fig_rs2`/`fig_rs3` each built their own flat, uniform
+subplot grid instead) -- a real, visible layout bug caught by direct user
+review against MATLAB's own panel layout (two panels MATLAB stacks
+tightly inside one grid cell's footprint were instead rendered as two
+separate full-size grid cells). Now properly ported.
 - `fullfact_vararg.py` -- `fullfact_vararg` (full factorial/Cartesian
   product of 1D arrays). MATLAB's `fullfact` varies the *first* argument
   fastest, confirmed empirically -- the opposite of Python's
   `itertools.product` default ordering, so the port reverses args going
   in and reverses columns coming back out.
+- `split_axes.py` -- `split_axes(ax, h=1, v=1, p_gap=0.1)`: splits `ax`'s
+  bounding box into an `h` (columns) x `v` (rows) grid of new axes with a
+  `p_gap` fraction of gap between them, matching MATLAB's exact position
+  formula (`linspace` over the original axes' x/y extent, width/height
+  scaled by `1-p_gap`). Returns a `[v, h]` object array with row 0 = the
+  *bottom* row (MATLAB's Y-position-from-bottom convention, not visual
+  top-to-bottom) and `[0, 0]` reusing the original `ax` object
+  (repositioned), matching real MATLAB's `ax(1,1) = orig_ax`. Used by
+  `pop_DASensor_ramping.py`'s `fig_beh`/`fig_rs2`/`fig_rs3` sections,
+  which each carve a `setfig(3,3,...)`-equivalent 3x3 grid into cells,
+  some of which are further `split_axes`-subdivided (matching real
+  MATLAB's `gna`/`split_axes` idiom exactly, cell by cell) -- callers
+  must skip `fig.tight_layout()` afterward, since it would silently
+  override the manually-computed split positions.
 
 `libpopulation/`: another separate top-level package (mirrors the MATLAB
 folder layout) -- nonparametric-stats-integrated plotting. See "Scope"
@@ -353,10 +375,28 @@ design decisions.
     real bug in the process -- see "Known deviations" below.
   - `print_psths_loading_info.m` -- purely a console `disp()` convenience
     that prints a reloadable MATLAB command string; no functional effect.
-  - Byte-exact replication of MATLAB's `ginfo` hash-encoding scheme (ASCII-sum
-    hashing to pack "hash * 10000 + n_grp" into one sortable number) --
-    `homogenize_psths` groups by `(n_grp, unq_grp_label tuple)` via
-    `collections.Counter` instead, same *behavior*, different mechanism.
+  - ~~Byte-exact replication of MATLAB's `ginfo` hash-encoding scheme~~ --
+    **correction**: `homogenize_psths` previously grouped by `(n_grp,
+    unq_grp_label tuple)` via `collections.Counter` instead of MATLAB's
+    exact ASCII-sum hash, on the assumption that this was "same behavior,
+    different mechanism." That assumption was **wrong** -- found via a
+    real, visible bug in `pop_DASensor_ramping.py`'s `VR_REW_SIZE2` tag:
+    9 sessions split into a genuine 4-vs-4 tie between two label patterns
+    (`Rew=8/46` vs `Rew=25/150`), and `Counter.most_common()`'s
+    insertion-order tie-break picked the *other* 4-session group than
+    MATLAB's `mode()` did, averaging over a materially different subject
+    set (peak DA off by 3-4x for two of the four groups, not a cosmetic
+    difference). `homogenize_psths` now implements MATLAB's exact
+    algorithm (confirmed via the MATLAB MCP tool by reading
+    `homogenize_psths.m` directly): `grp_hash = sum(ord(c) for c in
+    ''.join(unq_grp_label)) * 10000 + n_grp` per psth, then the *modal*
+    `grp_hash` (ties broken toward the smallest hash, MATLAB's own
+    documented `mode()` tie-break rule -- see `_mode_smallest_tie`) is
+    the accepted pattern; a psth is kept only on an exact hash match, not
+    just a matching `n_grp`. All 174 existing tests still passed
+    unchanged after the fix, and the specific tie case was verified
+    against a live MATLAB workspace (`_mode_smallest_tie` correctly picks
+    the 55,600,004 hash over 57,420,004, matching MATLAB's real choice).
   - **`Psth.event` on a real MATLAB file**: `ginfo` loads fine via
     `scipy.io.loadmat` (a plain struct), but `event` (added to `Psth` by this
     port to carry per-group median event timing across sessions) is a genuine
@@ -648,11 +688,19 @@ design decisions.
 
 - **`libutil`** (`Z:\km_lab\libkm\libutil\`, ~150 files) has been fully
   surveyed via three parallel research passes, each cross-referencing real
-  call-sites against every already-ported function. **No new Python
-  module was needed.** Unlike `libbigtable`/`libpopulation`, this
-  directory is overwhelmingly either confirmed dead code, MATLAB
+  call-sites against every already-ported function. **Correction**: this
+  survey originally concluded no new Python module was needed beyond
+  `fullfact_vararg.py`, on the theory that `split_axes.m` was "purely
+  cosmetic" like `mark_group_on_plot.m`'s linked-overlay-axes machinery --
+  wrong for any call site where `split_axes`'s *positions* (not just its
+  return value) are load-bearing, i.e. anywhere its output axes get
+  individually plotted on with different content, which is most real call
+  sites (see `libutil/split_axes.py` above). Confirmed harmless only in
+  the one place this survey originally checked (`demo_timecourse_data_
+  analysis.py`, where the return value genuinely goes unused). Otherwise,
+  this directory remains overwhelmingly either confirmed dead code, MATLAB
   figure/axis-layout cosmetics matplotlib doesn't need (same bucket as
-  `split_axes.m`/`mark_group_on_plot.m`), a permanent language-level gap
+  `mark_group_on_plot.m`), a permanent language-level gap
   (`process_varargin.m`-style `evalin`/`assignin`/`inputname`
   metaprogramming -- `struct2var.m`, `var2struct.m`), or a MATLAB-`table`-
   consuming cluster (`filter_table*.m`, `flag_table*.m`, `group_table.m`,
@@ -857,6 +905,39 @@ but worth knowing before touching `population_data.py`):
   which a count-only or set-only test would have missed entirely.
 
 **`libpopulation`-specific deviations**:
+- **`corr_n`'s Spearman p-value at small N (exact for N<=9, approximate
+  for N>=10)**: real MATLAB's `corr(x,y,'type','Spearman')` computes an
+  **exact** p-value (full permutation enumeration of the null
+  distribution of `D2 = sum((i-pi(i))^2)`, via `rho = 1 - 6*D2/(n*(n^2-1))`)
+  for small N with no ties -- `scipy.stats.spearmanr`'s p-value is always
+  the asymptotic t-approximation, regardless of N, and the two
+  meaningfully diverge below about N=20 (confirmed empirically via the
+  MATLAB MCP tool across N=4..20: real differences up to ~0.03-0.04 at
+  N=8-14, shrinking to <0.002 by N=15-19, and matching almost exactly by
+  N=20). Found via a real, previously-undetected discrepancy in a
+  `pop_DASensor_ramping.py` scatter legend (N=10, r=0.64: MATLAB
+  p=0.054, this port's old p=0.048) -- `corr_n` itself had almost no
+  direct numeric test coverage before this (`tests/test_population_plots.py`
+  only checked N-counting, not p-values), and every existing fixture
+  that indirectly exercises it (`plot_scatter`/`plotsqscatter` numeric
+  tests) happened to use large-enough N that the gap was invisible.
+  `libpopulation/stats.py`'s `corr_n` now computes the exact p-value via
+  `_exact_spearman_p`/`_exact_spearman_d2_dist` (the latter
+  `lru_cache`d, since the null distribution depends only on N -- the
+  worst case, N=9, takes ~2s to enumerate 362880 permutations the first
+  time, instant on every subsequent call) whenever `2<=N<=9` and neither
+  input has ties. **Confirmed exact match at N=8 and N=9**; **NOT**
+  extended to N>=10 -- brute-force enumeration is only tractable up to
+  N~10-11 (10! took ~19s in this port's own verification, and even then
+  didn't match MATLAB, confirming MATLAB switches away from true-exact
+  at N=10), and real MATLAB's N>=10 method is almost certainly an
+  Edgeworth-series approximation (the well-known "AS 89" algorithm,
+  Best & Roberts 1975) whose exact coefficients weren't available to
+  verify against here -- shipping a from-memory reimplementation without
+  being able to check it would risk a confidently-wrong result, worse
+  than the known, bounded, already-present asymptotic-approximation gap.
+  If N>=10 parity is ever needed, implement AS 89 properly (from a real
+  reference, not memory) rather than guessing.
 - **`signrank`/`ranksum` exact-vs-approximate thresholds**: real MATLAB's
   `signrank`/`ranksum` silently switch from an exact p-value computation
   to a normal approximation above a sample-size threshold, and that

@@ -6,6 +6,9 @@
 from __future__ import annotations
 
 import warnings
+from dataclasses import dataclass
+from functools import lru_cache
+from itertools import permutations
 
 import numpy as np
 from scipy import stats as sp_stats
@@ -138,9 +141,54 @@ def test_same_dist(x, grp, test_type: str = "nonpar", sig_crit: float = 0.05):
     return p_diff, b_non_equal_var, mc_comparison, None, p_pair
 
 
+@lru_cache(maxsize=None)
+def _exact_spearman_d2_dist(n: int) -> tuple[tuple[int, ...], tuple[int, ...]]:
+    """Exact null distribution of D2 = sum((i-pi(i))^2) over all n!
+    permutations pi of {1..n} (no ties). Depends only on n, so cached --
+    the n=9 case takes ~2s to enumerate (362880 permutations) the first
+    time, instant afterward."""
+    ident = np.arange(1, n + 1)
+    counts: dict[int, int] = {}
+    for perm in permutations(range(1, n + 1)):
+        d2 = int(np.sum((ident - np.array(perm)) ** 2))
+        counts[d2] = counts.get(d2, 0) + 1
+    items = sorted(counts.items())
+    return tuple(d2 for d2, _ in items), tuple(cnt for _, cnt in items)
+
+
+def _exact_spearman_p(r: float, n: int) -> float:
+    """Exact two-sided p-value for Spearman's rho via full permutation
+    enumeration of the null distribution of D2 = sum((i-pi(i))^2), using
+    rho = 1 - 6*D2/(n*(n^2-1)) (no ties). Confirmed via the MATLAB MCP
+    tool to match real MATLAB's corr(x,y,'type','Spearman') exactly for
+    n<=9 -- MATLAB itself switches from this exact method to some other
+    (unverified, likely Edgeworth-series) approximation at n=10, which
+    this function does NOT reproduce; n>=10 stays on corr_n's scipy
+    asymptotic-t fallback, a real but small (empirically <0.01,
+    shrinking to ~0 by n~20) residual gap. See CLAUDE.md."""
+    d2_vals, counts = _exact_spearman_d2_dist(n)
+    d2_vals = np.asarray(d2_vals, dtype=float)
+    counts = np.asarray(counts, dtype=float)
+    total = counts.sum()
+    d2_obs = (1.0 - r) * n * (n**2 - 1) / 6.0
+    p_le = counts[d2_vals <= d2_obs + 1e-6].sum() / total
+    p_ge = counts[d2_vals >= d2_obs - 1e-6].sum() / total
+    return float(min(1.0, 2.0 * min(p_le, p_ge)))
+
+
 def corr_n(x, y=None, method: str = "spearman"):
     """Port of corrN.m: wraps a correlation with valid (non-NaN,
-    pairwise-excluded) N counting. Returns (r, p, N)."""
+    pairwise-excluded) N counting. Returns (r, p, N).
+
+    Spearman p-values for 2<=N<=9 with no ties use exact permutation
+    enumeration (see _exact_spearman_p) instead of scipy.stats.spearmanr's
+    asymptotic t-approximation -- a real, previously-undetected precision
+    gap found by comparing this project's plot_scatter/plotsqscatter
+    output against real MATLAB at small N (corr_n itself had almost no
+    direct numeric test coverage before this). N>=10 or any ties still
+    use the asymptotic approximation; see _exact_spearman_p's docstring
+    for why that residual gap wasn't closed too.
+    """
     x = np.atleast_1d(np.asarray(x, dtype=float))
     y = x if y is None else np.atleast_1d(np.asarray(y, dtype=float))
     valid = ~np.isnan(x) & ~np.isnan(y)
@@ -149,6 +197,10 @@ def corr_n(x, y=None, method: str = "spearman"):
         return np.nan, np.nan, n
     if method == "spearman":
         r, p = sp_stats.spearmanr(x[valid], y[valid])
+        if 2 <= n <= 9 and not np.isnan(r):
+            xv, yv = x[valid], y[valid]
+            if np.unique(xv).size == n and np.unique(yv).size == n:
+                p = _exact_spearman_p(float(r), n)
     elif method == "pearson":
         r, p = sp_stats.pearsonr(x[valid], y[valid])
     else:
@@ -223,3 +275,67 @@ def gen_reg_line_data(slope: float, intercept: float, xl, yl=None) -> np.ndarray
     x = np.linspace(xl_final[0], xl_final[1], 10)
     y = slope * x + intercept
     return np.column_stack([x, y])
+
+
+@dataclass
+class OlsResult:
+    b: np.ndarray
+    r2: float
+    f_stat: float
+    p_overall: float
+    err_var: float
+    coef_se: np.ndarray
+    coef_t: np.ndarray
+    coef_p: np.ndarray
+
+
+def ols_regress(x, y) -> OlsResult:
+    """Closed-form OLS regression, standing in for MATLAB's Statistics
+    Toolbox `regress`/`glmfit` (neither is a real libkm file -- confirmed
+    via the MATLAB MCP tool that both resolve to the toolbox install, not
+    a Z:\\km_lab override). pop_DASensor_ramping.m calls both back-to-back
+    on the same X/y (`glmfit` with its default Gaussian/identity link is
+    the same fit as OLS); only `glmfit`'s `STATS.p` (per-coefficient
+    p-values from coefficient t-tests) is actually read by name in the
+    real script, but `regress`'s own `stats = [R2 F p err_var]` (`p`
+    being the *overall*-model F-test p-value, a different quantity from
+    any single coefficient's p) is included here too for completeness.
+
+    `x` is `[n_obs, n_predictor]` with NO intercept column -- one is
+    added automatically (matching `glmfit`'s default; this project's own
+    call sites pass `regress`'s explicit `[ones(size(Y)) X]` form but
+    `glmfit`'s bare `X`, so this takes the bare form for both)."""
+    x = np.atleast_2d(np.asarray(x, dtype=float))
+    if x.shape[0] == 1:
+        x = x.T
+    y = np.atleast_1d(np.asarray(y, dtype=float)).ravel()
+    b_valid = ~np.isnan(y) & ~np.any(np.isnan(x), axis=1)
+    x = x[b_valid]
+    y = y[b_valid]
+    n = x.shape[0]
+    xd = np.column_stack([np.ones(n), x])
+    n_coef = xd.shape[1]
+
+    b, _, _, _ = np.linalg.lstsq(xd, y, rcond=None)
+    resid = y - xd @ b
+    ss_res = np.sum(resid**2)
+    ss_tot = np.sum((y - np.mean(y)) ** 2)
+    r2 = 1.0 - ss_res / ss_tot if ss_tot > 0 else np.nan
+
+    dof_resid = n - n_coef
+    dof_reg = n_coef - 1
+    err_var = ss_res / dof_resid if dof_resid > 0 else np.nan
+    if dof_reg > 0 and dof_resid > 0 and np.isfinite(r2) and r2 < 1:
+        f_stat = (r2 / dof_reg) / ((1 - r2) / dof_resid)
+        p_overall = float(sp_stats.f.sf(f_stat, dof_reg, dof_resid))
+    else:
+        f_stat, p_overall = np.nan, np.nan
+
+    xtx_inv = np.linalg.inv(xd.T @ xd)
+    coef_se = np.sqrt(np.diag(xtx_inv) * err_var) if dof_resid > 0 else np.full(n_coef, np.nan)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        coef_t = b / coef_se
+        coef_p = 2.0 * sp_stats.t.sf(np.abs(coef_t), dof_resid) if dof_resid > 0 else np.full(n_coef, np.nan)
+
+    return OlsResult(b=b, r2=r2, f_stat=f_stat, p_overall=p_overall, err_var=err_var,
+                      coef_se=coef_se, coef_t=coef_t, coef_p=coef_p)

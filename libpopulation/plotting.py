@@ -82,9 +82,23 @@ def _atitle(ax, text: str, fontsize: int = 8):
     same-line-vs-new-line branching adds real complexity for a rarely-hit
     case (most fragments used in this codebase, e.g. "N=100, r=0.91
     (p=1.3e-39)", already exceed 20 chars, so the merge branch rarely
-    triggers in practice)."""
+    triggers in practice).
+
+    Stacking offset is in points (offset points, via annotate), not axes
+    fraction -- a fixed axes-fraction offset (the original implementation)
+    gives inconsistent physical spacing across differently-sized axes, and
+    was too small on plot_mpsths_table's small, tightly-packed panels: the
+    tag-name line landed almost exactly on top of plot_mpsths's own
+    "n=.../nHo=.../nTot=..." title, rendering both unreadable (caught by a
+    real user report against the pop_DASensor_ramping population grid,
+    not by any numeric test -- title text isn't asserted on anywhere in
+    this project's test suite)."""
     n = getattr(ax, "_atitle_n", 0)
-    ax.text(0.5, 1.0 + 0.07 * (n + 1), text, transform=ax.transAxes, fontsize=fontsize, ha="center")
+    offset_pts = 3 + (fontsize + 5) * (n + 1)
+    ax.annotate(
+        text, xy=(0.5, 1.0), xytext=(0, offset_pts), xycoords="axes fraction",
+        textcoords="offset points", fontsize=fontsize, ha="center", annotation_clip=False,
+    )
     ax._atitle_n = n + 1
 
 
@@ -138,6 +152,7 @@ def plot_bargrp(
     test_type: str = "nonpar",
     eb_type: str = "sem",
     y_label: str | None = None,
+    use_star: bool = False,
     ax=None,
     rng=None,
 ) -> BarGrpResult:
@@ -145,10 +160,14 @@ def plot_bargrp(
 
     Not ported: the `evalin('base'/'caller', 'aPD(:,N)')` scalar-column-
     index convenience and `inputname()` auto-labeling (see CLAUDE.md) --
-    pass arrays and an explicit `y_label` instead. `r_with_grp`/`use_star`
-    (text-vs-star toggle for y_ref p-values) and the `bar_color`-not-
-    working note from the MATLAB source are simplified: y_ref p-values are
-    always shown as text.
+    pass arrays and an explicit `y_label` instead. `r_with_grp` and the
+    `bar_color`-not-working note from the MATLAB source are simplified.
+
+    `use_star` (only matters when `y_ref` is set) switches the per-group
+    y_ref-comparison marker from MATLAB's default text annotation
+    (p-value string + "n=N", always shown) to star markers shown only
+    when significant: two stars flanking the bar center for p<0.01, one
+    star at the bar center for p<0.05, nothing otherwise.
     """
     y = np.atleast_1d(np.asarray(y, dtype=float))
     if bar_color is None:
@@ -242,12 +261,19 @@ def plot_bargrp(
             vals = vals[~np.isnan(vals)]
             p_ref[i_g] = np.nan if vals.size == 0 else _signrank(vals - y_ref)
         ax.axhline(y_ref, color="k", linestyle="--")
+        star_y = yl[0] + (yl[1] - yl[0]) * 0.93
         for i_g in range(n_grp):
-            n_here = int(np.count_nonzero((x_pos == bar_x[i_g]) & valid & ~np.isnan(y)))
-            ax.text(
-                bar_x[i_g], yl[0] + (yl[1] - yl[0]) * 0.93, f"{_p2s(p_ref[i_g])}\nn={n_here}",
-                fontsize=7, ha="center",
-            )
+            if use_star:
+                if p_ref[i_g] < 0.01:
+                    ax.plot([bar_x[i_g] - 0.12, bar_x[i_g] + 0.12], [star_y, star_y], "h", color=bar_color, markersize=5)
+                elif p_ref[i_g] < 0.05:
+                    ax.plot(bar_x[i_g], star_y, "h", color=bar_color, markersize=5)
+            else:
+                n_here = int(np.count_nonzero((x_pos == bar_x[i_g]) & valid & ~np.isnan(y)))
+                ax.text(
+                    bar_x[i_g], star_y, f"{_p2s(p_ref[i_g])}\nn={n_here}",
+                    fontsize=7, ha="center",
+                )
 
     if n_ol == 0:
         ax.set_title(f"N={int(np.sum(gnumel))}, pD={_p2s(p_diff)}")
@@ -287,6 +313,7 @@ def plot_barpair(
     bar_width: float = 0.5,
     test_type: str = "nonpar",
     bar_color=None,
+    use_star: bool = False,
     ax=None,
     rng=None,
 ) -> BarPairResult:
@@ -311,7 +338,7 @@ def plot_barpair(
     is_sig_col = is_sig_col.astype(bool)
 
     bar_res = plot_bargrp(
-        v, grp, is_sig=is_sig_col, y_ref=y_ref, yl=yl, show_individual=show_individual,
+        v, grp, is_sig=is_sig_col, y_ref=y_ref, yl=yl, show_individual=show_individual, use_star=use_star,
         marker_color=bar_color, show_mc=0, bar_x=bar_x, bar_width=bar_width, test_type=test_type,
         individual_x_width=0, ax=ax, rng=rng,
     )
@@ -467,15 +494,48 @@ def plot_scatter(
     marker_size=None,
     x_label: str | None = None,
     y_label: str | None = None,
+    grp_zscore=0,
+    show_ci=0,
     ax=None,
 ) -> ScatterResult:
     """Port of plot_scatter.m: scatter plot + Spearman correlation +
     regression line. Not ported: the scalar-column-index convenience,
-    `inputname()` auto-labeling, `grp_zscore`, `show_ci` confidence
-    intervals -- see CLAUDE.md."""
-    x = np.atleast_1d(np.asarray(x, dtype=float))
-    y = np.atleast_1d(np.asarray(y, dtype=float))
+    `inputname()` auto-labeling -- see CLAUDE.md.
+
+    `grp_zscore` (0/1/2/'ymean', matching real MATLAB): mutates x/y
+    *in-place per group* before anything else runs (correlation,
+    regression, plotting) -- 1 z-scores x and y within each group via
+    real MATLAB's `nanzscore.m` (NaN-skipping mean/std, but still ddof=1
+    -- confirmed by reading nanzscore.m itself: it calls `nanstd(x,0,dim)`,
+    and MATLAB's nanstd flag=0 means N-1, same as plain std's default;
+    don't assume NaN-aware implies ddof=0), 2 only mean-centers both,
+    'ymean' mean-centers only y. `grp_zscore==1` additionally forces
+    `xl=yl=(-3, 3)` and a square aspect ratio (real MATLAB's `axis
+    square`), overriding any explicit xl/yl.
+
+    `show_ci` (0 or a confidence level, `True`/`1` meaning 0.95): adds a
+    Fisher-z-transform confidence interval on the Spearman r to the title
+    (`SE = 1/sqrt(N-3)` in Fisher-z space) -- doesn't affect the fit or
+    returned values, only the title string.
+    """
+    x = np.atleast_1d(np.asarray(x, dtype=float)).copy()
+    y = np.atleast_1d(np.asarray(y, dtype=float)).copy()
     grp = np.zeros_like(x) if grp is None else np.atleast_1d(np.asarray(grp, dtype=float))
+
+    if grp_zscore:
+        zgrpidx, _ = grp2idx(grp)
+        for i_g in range(1, int(np.nanmax(zgrpidx)) + 1) if zgrpidx.size else []:
+            m = zgrpidx == i_g
+            if grp_zscore == 1:
+                sx = np.nanstd(x[m], ddof=1)
+                sy = np.nanstd(y[m], ddof=1)
+                x[m] = (x[m] - np.nanmean(x[m])) / (sx if sx != 0 else 1.0)
+                y[m] = (y[m] - np.nanmean(y[m])) / (sy if sy != 0 else 1.0)
+            elif grp_zscore == 2:
+                x[m] = x[m] - np.nanmean(x[m])
+                y[m] = y[m] - np.nanmean(y[m])
+            elif grp_zscore == "ymean":
+                y[m] = y[m] - np.nanmean(y[m])
 
     ax = ax or plt.gca()
     b_valid = ~np.isnan(x) & ~np.isnan(y) & ~np.isnan(grp)
@@ -487,6 +547,10 @@ def plot_scatter(
         xl = (float(np.nanmin(x)), float(np.nanmax(x)))
     if yl is None:
         yl = (float(np.nanmin(y)), float(np.nanmax(y)))
+    if grp_zscore == 1:
+        xl = (-3.0, 3.0)
+        yl = (-3.0, 3.0)
+        ax.set_box_aspect(1)
 
     r, p, n = corr_n(x[b_valid], y[b_valid], method="spearman")
 
@@ -533,11 +597,21 @@ def plot_scatter(
         fitdata[0, 3] = slope
         fitdata[1, 3] = intercept
 
+    ci_bracket = ""
+    if show_ci:
+        ci_level = 0.95 if show_ci == 1 else float(show_ci)
+        if n > 3:
+            ste = 1.0 / np.sqrt(n - 3)
+            z_crit = sp_stats.norm.ppf(ci_level)
+            r_ub = np.tanh(np.arctanh(r) + z_crit * ste)
+            r_lb = np.tanh(np.arctanh(r) - z_crit * ste)
+            ci_bracket = f"[{r_lb:.2f} {r_ub:.2f}]"
+
     n_ol = int(np.count_nonzero((x[b_valid] < xl[0]) | (x[b_valid] > xl[1]) | (y[b_valid] < yl[0]) | (y[b_valid] > yl[1])))
     if n_ol == 0:
-        ax.set_title(f"N={n}, r={r:.2f} (p={_p2s(p)})")
+        ax.set_title(f"N={n}, r={r:.2f}{ci_bracket} (p={_p2s(p)})")
     else:
-        ax.set_title(f"N={n - n_ol} (OL={n_ol}), r={r:.2f} (p={_p2s(p)})")
+        ax.set_title(f"N={n - n_ol} (OL={n_ol}), r={r:.2f}{ci_bracket} (p={_p2s(p)})")
 
     if show_individual and 1 <= n_grp < 10:
         # per-group legend entry with its own Spearman r/p -- MATLAB draws
