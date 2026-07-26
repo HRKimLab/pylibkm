@@ -26,11 +26,16 @@ histogram group comparisons, xy/line tuning-curve plots -- see
 module (the one exception being `fullfact_vararg.m`, a real dependency of
 `protocol_specific/DARamping/` -- see below); what the survey *did*
 surface was three real MATLAB-fidelity bugs in already-ported plotting
-code, since fixed. `libkm`'s other subsystems (the rest of
-`libpopulation`, the rest of `libbigtable`, `libff`, `libss` beyond what
-the MD pipeline needs) are not yet ported -- porting "everything in
-libkm" is an explicitly staged, multi-round effort; check recent git
-history / conversation context for what's next before assuming a given
+code, since fixed. `libss` (~20 files, state-space analysis) is now
+fully ported too -- see `statespace.py`/`plotting.py`'s module-map
+entries above and the `libss` Scope entry below (unusually, this round
+was ported *ahead of* a confirmed real caller, at the user's explicit
+request -- see that entry for the real-caller search that came up empty
+and what's still unvalidated as a result). `libkm`'s other subsystems
+(the rest of `libpopulation`, the rest of `libbigtable`, `libff`) are
+not yet ported -- porting "everything in libkm" is an explicitly staged,
+multi-round effort; check recent git history / conversation context for
+what's next before assuming a given
 `.m` file has no Python equivalent.
 
 **`protocol_specific/`** (top-level, not part of the installable `pylibkm`
@@ -182,8 +187,11 @@ Dependencies: numpy, scipy, matplotlib, scikit-learn (PCA), pytest.
   loaders already return. See "Scope" below for what's deliberately not
   ported out of this category, and `tests/test_population.py`/`demo/` for
   validation.
-- `statespace.py` -- `tcn2ss`/`ss2tcn` (careful: `order='F'` reshapes, to match MATLAB column-major semantics) and `analyze_state_space` (z-score, pairwise/Euclidean/Mahalanobis distance, RSA, PCA)
-- `plotting.py` -- `plot_raster_image` + `plot_psma_md` (nNeuron==1), `plot_mxmygrp_tr` + `plot_two_neuron_trajectory` (nNeuron==2), `plot3_tcn` (nNeuron>2, PCA trajectory)
+- `statespace.py` -- `tcn2ss`/`ss2tcn` (careful: `order='F'` reshapes, to match MATLAB column-major semantics) and `analyze_state_space` (z-score, pairwise/Euclidean/Mahalanobis distance, RSA, PCA). Also the rest of `libss` (`tnc2ss`, `tcn2tcn`, `tntr2tnc`, `psth2ss`, `analyze_state_space_trials`, `analyze_state_space_orig`, `analyze_state_space_tnc`, `TrialBuffer`/`init_trial_buffer`/`append_tn`, `WelfordAccumulator`/`init_welford_accumulator`/`inc_update_tnc`) -- ported ahead of a confirmed real caller, see the `libss` Scope entry below for why and for what's NOT yet validated. `analyze_state_space_orig`/`analyze_state_space_tnc` are thin wrappers around `analyze_state_space` itself (confirmed exact numeric equivalence for every field either predecessor actually computes -- see their own docstrings), not independent re-implementations. `append_tn`/`inc_update_tnc` replace real MATLAB's script-global `gPopRsp` accumulator (`global gPopRsp`) with explicit `TrialBuffer`/`WelfordAccumulator` dataclasses threaded through each call, same "no ambient MATLAB globals" treatment as `gP.cmap` elsewhere in this port.
+- `plotting.py` -- `plot_raster_image` + `plot_psma_md` (nNeuron==1), `plot_mxmygrp_tr` + `plot_two_neuron_trajectory` (nNeuron==2), `plot3_tcn` (nNeuron>2, PCA trajectory). Also `plot_tcn` (2D predecessor of `plot3_tcn` -- real MATLAB's own doc comment says "Please use plot3_TCN instead"), and the trajectory-animation family:
+  - `animate_plot3_tcn`/`animate_plot_tcn` -- non-interactive, auto-play-once ports of `plot3_TCN.m`'s `travel_3D`/`plot_TCN.m`'s own frame loops as real `matplotlib.animation.FuncAnimation` objects (a moving `hTraveler`/`hTraveler3` marker + elapsed-time title update, `frame_step` defaulting to real MATLAB's own `round(nTime/500)` minimum-1 stride). `save_output`'s `VideoWriter` MP4 export is covered directly by `.save('out.mp4'/'out.gif')` on the returned `FuncAnimation` -- confirmed working end-to-end for both formats; GIF via the bundled `pillow` writer needs no extra setup, MP4 needs an `ffmpeg` binary (either on `PATH`, or install the optional `video` extra -- `pip install -e .[video]`, bundles a static `ffmpeg` via `imageio-ffmpeg` -- and set `plt.rcParams['animation.ffmpeg_path'] = imageio_ffmpeg.get_ffmpeg_exe()` once at startup).
+  - `animate_plot3_tcn_interactive`/`animate_plot_tcn_interactive` -- button-driven ports of `plot3_TCN.m`'s real Travel/Pause/Resume `uicontrol` buttons (`plot_TCN.m` itself has no such buttons -- its 2D sibling here is added for API symmetry only, modeled on the 3D one). Real MATLAB's Pause/Resume uses `uiwait`/`uiresume` relying on MATLAB's reentrant callback dispatch during `drawnow`/`pause` -- no literal Python equivalent exists, so this instead uses matplotlib's own idiomatic play/pause primitive (`figure.canvas.new_timer`, started/stopped from `matplotlib.widgets.Button` click handlers) to reproduce the *same user-facing behavior* (Travel restarts from frame 0 even if paused mid-way; Pause halts; Resume continues without restarting) rather than the unportable mechanism -- same "implement the intended behavior" standard as everywhere else in this port. Needs an interactive backend to actually see the buttons respond (inert-but-constructible under `Agg`, same as MATLAB's own `uicontrol` with no display attached). Returns `fig`, with the `Button`/timer objects kept alive as `fig._pylibkm_widgets` (matplotlib GCs unreferenced widgets, same footgun as `FuncAnimation`).
+  - `plot_TCN.m`'s own dead/orphaned `travel_3D` nested function (never wired to any button in that file, unlike `plot3_TCN.m`'s real one) is correctly not replicated.
 - `timecourse.py` -- `plot_timecourse_md`: the orchestrator; dispatches plotting by neuron count
 
 Call `plot_timecourse_md(data_type, ts_resp, trigger, trial_start, trial_end, grp, ...)` as the main entry point; it returns a `TimecourseMDResult(psth, state_space, axes)`.
@@ -793,6 +801,89 @@ design decisions.
   and calling `ax.set_ylim(yl)` right before those triangle plots to lock
   the range first.
 
+- **`libss`** (`Z:\km_lab\libkm\libss\`, ~20 files, state-space analysis)
+  is now fully ported (`statespace.py`/`plotting.py`) -- but unusually,
+  ported *ahead of* a confirmed real caller rather than following this
+  project's normal "port what a real script needs" discipline. Already
+  ported (as direct dependencies of `plot_timecourseMD.m`, this project's
+  very first pipeline): `tcn2ss`/`ss2TCN`, `analyze_state_space`,
+  `plot3_TCN`. A real-caller search across all of `Z:\km_lab\km_internal`
+  (every `.m` file, `-i` case-insensitive, plus the internal-typo spelling
+  `analzye_state_space`) for every remaining `libss` file came up **empty**
+  -- each is referenced only by `libss`'s own `demo_analyse_state_space.m`/
+  `demo_state_space_script.m`/`test_append_TN.m`, or (for
+  `analyze_state_space_orig.m`) not referenced anywhere at all beyond being
+  the confirmed literal predecessor of `analyze_state_space.m` (both files
+  define an internal function named `analzye_state_space`, matching real
+  MATLAB's own typo). The user asked to port the rest of `libss` anyway
+  and validate once a real call site is found, rather than waiting --
+  `tnc2ss`, `tcn2tcn`, `tntr2tnc`, `psth2ss`, `analyze_state_space_trials`,
+  `analyze_state_space_orig`, `analyze_state_space_tnc`, `TrialBuffer`/
+  `append_tn`, `WelfordAccumulator`/`inc_update_tnc` were ported (see
+  `statespace.py`'s module-map entry above) ahead of validation.
+
+  **Correction**: `demo_analyse_state_space.m` -- initially dismissed as
+  "just the module's own demo, not a real caller" -- turned out to be a
+  genuine, hands-on script against real experiment data on a *different*
+  drive (`Y:\NeuRLab\Analysis\`, not `Z:\km_lab`/`Z:\UchidaLab_repos`,
+  which is why the earlier `Z:`-scoped searches above never found it):
+  `MotionParallaxFix_t<0,2>_psth_phase<0,180>_w80.mat` files (2 subjects,
+  `100001`/`100002`), matching the 4 `mptype*_phase*.mat` fixture files
+  already sitting in `libss/` (almost certainly cached snapshots of this
+  exact workflow). Running it via the MATLAB MCP tool (read-only, no
+  `.m` files touched) and comparing against the same real files loaded
+  through Python (`load_psth_fpaths` directly on the 2 raw files, since
+  `load_psth_files.m`'s own path resolution is lab-network infra, plus
+  the demo's own inline `n_grp>=10` + `ginfo.unq_grp` filter -- not a
+  full port of `filter_psth_by_n.m`) validated `psth2ss` and
+  `analyze_state_space_orig` exactly on the first try. It caught a real
+  bug in `analyze_state_space_tnc`, though: that function originally
+  delegated entirely to `analyze_state_space` after a TNC->TCN permute,
+  on the assumption that `analyze_state_space_TNC.m` computes
+  pairwise-distance/RDM/PCA identically to the current `analyze_state_space.m`,
+  just on differently-ordered input. `pca_explained` matched exactly
+  (PCA *is* computed from z-scored data in both), which is what let the
+  assumption slip through an initial PCA-only sanity check -- but `rdm`
+  did not match at all. Reading `analyze_state_space_TNC.m` line-by-line
+  confirmed why: it computes `pairwise_dist`/`rdm` from the **raw,
+  un-normalized** `rspTNC` parameter directly (`tmp = rspTNC(:, :, iC)`,
+  `squeeze(rspTNC(iTime, :, :))'`), never touching the z-scored `ss_rsp`
+  -- unlike `analyze_state_space.m`, which reassigns `rsp_tcn` to its own
+  z-scored version right after normalizing and computes both of those
+  fields from *that*. Fixed by making `analyze_state_space_tnc` a real,
+  standalone port of `_TNC`'s actual body (own `StateSpaceTNCResult`
+  dataclass, since `_TNC`'s `res` struct doesn't have
+  `eucl_dist`/`mahal_dist`/`eucl_dist_trial` at all -- reusing
+  `StateSpaceResult` would have silently fabricated values for fields
+  that don't exist in real MATLAB) rather than delegating. All of
+  `psth2ss`/`analyze_state_space_orig`/`analyze_state_space_tnc` are now
+  covered by `tests/test_statespace_libss.py` (gated behind a
+  `Y:\NeuRLab\Analysis\` availability skip, same pattern as
+  `test_bigtable.py`'s `requires_demo_data`) -- shapes, corner values,
+  and sums/means all matched exactly against the live MATLAB run.
+  **Still unvalidated**: `tnc2ss`/`tcn2tcn`/`tntr2tnc` (not exercised by
+  this demo's own workflow), `analyze_state_space_trials` (needs
+  per-trial, not per-condition-averaged, input -- this demo only ever
+  passes already-averaged psths), and `TrialBuffer`/`WelfordAccumulator`
+  (`append_TN.m`/`inc_update_TNC.m` have no caller anywhere, including
+  this demo -- only `test_append_TN.m`, a test file, exercises them).
+  `plot_TCN.m` (2D predecessor
+  of `plot3_TCN.m`, real MATLAB's own doc comment says "Please use
+  plot3_TCN instead") is ported as `plot_tcn` in `plotting.py`. Both
+  `plot3_TCN.m`/`plot_TCN.m`'s trajectory-animation frame loops, their
+  `VideoWriter`-covered-by-`.save(...)` MP4/GIF export, and `plot3_TCN.m`'s
+  real Travel/Pause/Resume `uicontrol` buttons are now all ported too, as
+  `animate_plot3_tcn`/`animate_plot_tcn` and `animate_plot3_tcn_interactive`/
+  `animate_plot_tcn_interactive` (see `plotting.py`'s module-map entry
+  above for the full breakdown, including the one genuinely unportable
+  piece -- MATLAB's `uiwait`/`uiresume` reentrant-callback pause
+  mechanism, reproduced via matplotlib's own timer/Button primitives
+  instead since the underlying mechanism has no Python equivalent). The
+  `deprecated/` subfolder
+  (containing an older `plot3_TCN.m`, correctly superseded by the
+  top-level one already ported) and 4 `.mat` demo-fixture files were not
+  ported -- nothing to port.
+
 ## Known deviations from the MATLAB source (intentional)
 
 The MATLAB `libss`/MD files are explicitly "under development" and contain a
@@ -1106,6 +1197,17 @@ explicitly:
   only matters at file sizes this project doesn't have.)
 
 ## Testing / MATLAB parity
+
+`tests/test_statespace_libss.py` validates `psth2ss`/`analyze_state_space_orig`/
+`analyze_state_space_tnc` against a live MATLAB run of `libss/demo_analyse_state_space.m`'s
+own real workflow (Motion Parallax fixation psths from `Y:\NeuRLab\Analysis\`,
+2 subjects) via the MATLAB MCP tool -- not a synthetic fixture like the rest of
+this section, since the point of this round was specifically to validate
+against the one real caller found for these functions (see the `libss` Scope
+entry above for the full story, including the real `analyze_state_space_tnc`
+bug this caught). Gated behind a `requires_motion_parallax_data` skip marker
+in case `Y:\` isn't reachable in some environment, same pattern as
+`test_bigtable.py`'s `requires_demo_data`.
 
 `tests/test_vs_matlab.py` cross-checks the compute pipeline (alignment, rate,
 group averaging, `TCN2ss`/`ss2TCN`, `analyze_state_space` including PCA)

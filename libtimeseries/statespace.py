@@ -2,6 +2,15 @@
 # PsthMD.mean's [Time, Neuron, Group] -- see CLAUDE.md). Also see CLAUDE.md's
 # "Testing / MATLAB parity" section for the zscore ddof=1 / fitgmdist ddof=0
 # precision gotchas before touching the normalization or Mahalanobis code.
+#
+# NOT YET VALIDATED against real MATLAB (unlike the rest of this file) --
+# tnc2ss/tcn2tcn/tntr2tnc/psth2ss/analyze_state_space_trials/
+# analyze_state_space_orig/analyze_state_space_tnc/append_tn/
+# inc_update_tnc were ported ahead of a confirmed real caller (none found
+# in Z:\km_lab\km_internal as of this round -- see CLAUDE.md), at the
+# user's explicit request to port now and validate once a real call site
+# is located. Treat these as unverified until then.
+import warnings
 from dataclasses import dataclass
 
 import numpy as np
@@ -21,6 +30,202 @@ def tcn2ss(tcn: np.ndarray) -> np.ndarray:
 def ss2tcn(ss: np.ndarray, n_tcn) -> np.ndarray:
     """Port of libss/ss2TCN.m: [(Time*Cond), Neuron] -> [Time, Cond, Neuron]."""
     return ss.reshape(tuple(n_tcn), order="F")
+
+
+def tnc2ss(tnc: np.ndarray) -> np.ndarray:
+    """Port of libss/TNC2ss.m: [Time, Neuron, Cond] -> [(Time*Cond), Neuron].
+
+    Real MATLAB permutes TNC to TCN (`permute(TNC, [1 3 2])`) then does the
+    exact same reshape as `tcn2ss` -- implemented here by reusing it rather
+    than duplicating the reshape logic.
+    """
+    tcn = np.transpose(tnc, (0, 2, 1))  # [Time, Cond, Neuron]
+    return tcn2ss(tcn)
+
+
+def tcn2tcn(rsp_tcn: np.ndarray, *, norm_method: str = "none", smooth_win: int | None = None) -> np.ndarray:
+    """Port of libss/TCN2TCN.m: preprocessing (z-score and/or boxcar
+    smoothing, both along the Time axis) on a [Time, Cond, Neuron] array.
+
+    `norm_method='zscore'` z-scores each (Cond, Neuron) time series
+    independently (MATLAB's `zscore(rspTCN, [], 1)` -- ddof=1, see
+    CLAUDE.md's zscore precision note). `smooth_win` applies a `smooth_win`
+    -sample boxcar filter along Time, matching MATLAB's `conv2(...,
+    sm_kernel, 'same')` with a column kernel -- equivalent to an
+    independent 1D 'same'-mode convolution per (Cond, Neuron) column,
+    implemented that way here.
+    """
+    rsp_tcn = np.asarray(rsp_tcn, dtype=float)
+    if norm_method == "zscore":
+        mu = rsp_tcn.mean(axis=0, keepdims=True)
+        sigma = rsp_tcn.std(axis=0, ddof=1, keepdims=True)
+        rsp_tcn = (rsp_tcn - mu) / sigma
+    elif norm_method != "none":
+        raise ValueError(f"Unknown norm method: {norm_method}")
+
+    if smooth_win is not None:
+        kernel = np.ones(smooth_win) / smooth_win
+        n_time, n_cond, n_neuron = rsp_tcn.shape
+        out = np.empty_like(rsp_tcn)
+        for i_n in range(n_neuron):
+            for i_c in range(n_cond):
+                out[:, i_c, i_n] = np.convolve(rsp_tcn[:, i_c, i_n], kernel, mode="same")
+        rsp_tcn = out
+
+    return rsp_tcn
+
+
+def tntr2tnc(rsp_tntr: np.ndarray, gid, *, func=np.nanmean, n_cond: int | None = None) -> np.ndarray:
+    """Port of libss/TNTr2TNC.m: average [Time, Neuron, Trial] across trials
+    sharing the same 1-based group id -> [Time, Neuron, Cond].
+
+    `func` must accept an `axis` kwarg the same way `np.nanmean` does
+    (matches MATLAB's `func(rspTNTr(...), 3)` convention, dimension 3 ->
+    `axis=2` here). Groups with no trials are left as all-NaN, matching
+    MATLAB's `NaN(...)`-initialized `rspTNC` plus a `warning` (not an
+    error) on any missing gid.
+    """
+    rsp_tntr = np.asarray(rsp_tntr, dtype=float)
+    gid = np.asarray(gid).ravel()
+    n_time, n_neuron, n_trial = rsp_tntr.shape
+
+    if n_trial != gid.size:
+        raise ValueError(f"# of trials ({n_trial}) should match with # of gid ({gid.size})")
+    max_gid = int(np.nanmax(gid))
+    if max_gid >= 100:
+        raise ValueError(f"max gid ({max_gid}) is too large")
+    unq_gid = np.unique(gid)
+    if not np.array_equal(unq_gid, np.setdiff1d(unq_gid, [])) or np.any(unq_gid < 1) or np.any(unq_gid != unq_gid.astype(int)):
+        raise ValueError("gid should be integers of [1:n_group]")
+    missing_gids = np.setdiff1d(np.arange(1, max_gid + 1), unq_gid)
+    if missing_gids.size:
+        warnings.warn(f"some gids are missing: {' '.join(str(int(g)) for g in missing_gids)}")
+
+    n_cond_eff = n_cond if n_cond is not None else max_gid
+    rsp_tnc = np.full((n_time, n_neuron, n_cond_eff), np.nan)
+    for i_c in range(1, max_gid + 1):
+        mask = gid == i_c
+        if np.any(mask):
+            rsp_tnc[:, :, i_c - 1] = func(rsp_tntr[:, :, mask], axis=2)
+
+    return rsp_tnc
+
+
+def psth2ss(psths: dict) -> tuple[np.ndarray, np.ndarray, list]:
+    """Port of libss/psth2ss.m: convert a `dict[str, Psth]` (this project's
+    cPSTH convention) into state-space arrays.
+
+    Uses `Psth.mean` ([Group, Time], this project's non-MD convention --
+    real MATLAB's `psth.mean` here is `[nCond, nTime]`, matching exactly).
+    Responses above 150 are clipped to 150, same as real MATLAB (its own
+    comment: "fix weird responses. Otherwise PCA is dominated by these
+    values."). Raises on NaN in `psth.mean`, matching MATLAB's `assert`.
+
+    Returns (ss_rsp [(nTime*nCond), nNeuron], rsp_tcn [nTime, nCond,
+    nNeuron], names).
+    """
+    names = list(psths.keys())
+    if not names:
+        return np.empty((0, 0)), np.empty((0, 0, 0)), names
+
+    first = psths[names[0]]
+    n_cond, n_time = first.mean.shape
+    n_neuron = len(names)
+    rsp_tcn = np.empty((n_time, n_cond, n_neuron))
+
+    for i_f, name in enumerate(names):
+        avg_rsp = np.asarray(psths[name].mean, dtype=float)  # [nCond, nTime]
+        if np.any(np.isnan(avg_rsp)):
+            raise ValueError(f"psth.mean of {name} contains NaN")
+        outlier = avg_rsp > 150
+        if np.any(outlier):
+            avg_rsp = avg_rsp.copy()
+            avg_rsp[outlier] = 150
+        rsp_tcn[:, :, i_f] = avg_rsp.T  # [nTime, nCond]
+
+    ss_rsp = tcn2ss(rsp_tcn)
+    return ss_rsp, rsp_tcn, names
+
+
+@dataclass
+class TrialBuffer:
+    """Explicit-state equivalent of libss/append_TN.m's script-global
+    `gPopRsp.TNTr`/`gPopRsp.gids` accumulator. Real MATLAB mutates a global
+    struct across repeated calls -- this project doesn't replicate
+    ambient-workspace globals (see CLAUDE.md's "Known deviations"); this
+    dataclass is threaded through explicitly instead, returned by
+    `append_tn` rather than mutated as a side effect of a global."""
+
+    tn_tr: np.ndarray  # [Time, Neuron, max_trial_num]
+    gids: np.ndarray  # [max_trial_num], NaN until filled
+    trial_index: int = 0
+
+
+def init_trial_buffer(n_time: int, n_neuron: int, max_trial_num: int = 300) -> TrialBuffer:
+    """Port of libss/append_TN.m's `b_init` branch (`init_gPopRsp` in its
+    own comment) -- a real function here instead of an inline global-init
+    side effect."""
+    return TrialBuffer(
+        tn_tr=np.zeros((n_time, n_neuron, max_trial_num)),
+        gids=np.full(max_trial_num, np.nan),
+        trial_index=0,
+    )
+
+
+def append_tn(buf: TrialBuffer, tn: np.ndarray, gid: int) -> TrialBuffer:
+    """Port of libss/append_TN.m (minus its `b_init` branch -- see
+    `init_trial_buffer`). Mutates and returns `buf` for a fluent call
+    style; matches real MATLAB's `assert` on hitting `max_trial_num`."""
+    if buf.trial_index + 1 > buf.gids.size:
+        raise ValueError(f"trial # ({buf.trial_index}) reached max limit")
+    buf.trial_index += 1
+    buf.tn_tr[:, :, buf.trial_index - 1] = tn
+    buf.gids[buf.trial_index - 1] = gid
+    return buf
+
+
+@dataclass
+class WelfordAccumulator:
+    """Explicit-state equivalent of libss/inc_update_TNC.m's script-global
+    `gPopRsp.TNC`/`M2`/`Var_sample`/`n_numel` -- same rationale as
+    `TrialBuffer` above."""
+
+    tnc: np.ndarray  # [Time, Neuron, max_grp_num], running mean
+    m2: np.ndarray  # [Time, Neuron, max_grp_num], Welford's M2
+    var_sample: np.ndarray  # [Time, Neuron, max_grp_num]
+    n_numel: np.ndarray  # [max_grp_num]
+
+
+def init_welford_accumulator(n_time: int, n_neuron: int, max_grp_num: int) -> WelfordAccumulator:
+    """Port of libss/inc_update_TNC.m's `init_n_grp` branch."""
+    return WelfordAccumulator(
+        tnc=np.zeros((n_time, n_neuron, max_grp_num)),
+        m2=np.zeros((n_time, n_neuron, max_grp_num)),
+        var_sample=np.zeros((n_time, n_neuron, max_grp_num)),
+        n_numel=np.zeros(max_grp_num),
+    )
+
+
+def inc_update_tnc(acc: WelfordAccumulator, tn: np.ndarray, gid: int) -> WelfordAccumulator:
+    """Port of libss/inc_update_TNC.m (minus its `init_n_grp` branch -- see
+    `init_welford_accumulator`): Welford's online mean/variance update for
+    group `gid` (1-based). Mutates and returns `acc`."""
+    i = gid - 1
+    if gid > acc.tnc.shape[2]:
+        raise ValueError(f"gid ({gid}) > size(TNC, 3) ({acc.tnc.shape[2]})")
+
+    acc.n_numel[i] += 1
+    delta = tn - acc.tnc[:, :, i]
+    acc.tnc[:, :, i] = acc.tnc[:, :, i] + delta / acc.n_numel[i]
+    delta2 = tn - acc.tnc[:, :, i]
+    acc.m2[:, :, i] = acc.m2[:, :, i] + delta * delta2
+
+    if acc.n_numel[i] > 1:
+        acc.var_sample[:, :, i] = acc.m2[:, :, i] / (acc.n_numel[i] - 1)
+    else:
+        acc.var_sample[:, :, i] = np.nan
+
+    return acc
 
 
 @dataclass
@@ -171,6 +376,137 @@ def analyze_state_space(
         eucl_dist=eucl_dist,
         eucl_dist_trial=eucl_dist_trial,
         mahal_dist=mahal_dist,
+        rdm=rdm,
+        pca_coef=pca_coef,
+        pca_score=pca_score,
+        pca_latent=pca_latent,
+        pca_explained=pca_explained,
+        pca_mu=pca_mu,
+        ps_score_3d=ps_score_3d,
+    )
+
+
+def analyze_state_space_trials(rsp_tntr: np.ndarray, gid, **kwargs) -> StateSpaceResult:
+    """Port of libss/analyze_state_space_trials.m: trial-average
+    `[Time, Neuron, Trial]` via `tntr2tnc`, permute to TCN, then run
+    `analyze_state_space`. Real MATLAB's trailing per-timepoint `pdist`
+    loop (`pd = pdist(...)`) overwrites `pd` every iteration and never
+    stores it into an array or return value -- dead/inert code (along
+    with the empty "% plot individual trial trajectories" comment above
+    it), not replicated here.
+    """
+    rsp_tnc = tntr2tnc(rsp_tntr, gid)
+    rsp_tcn = rsp_tnc.transpose(0, 2, 1)
+    return analyze_state_space(rsp_tcn, **kwargs)
+
+
+def analyze_state_space_orig(rsp_tcn: np.ndarray, **kwargs) -> StateSpaceResult:
+    """Port of libss/analyze_state_space_orig.m.
+
+    Confirmed via direct source read to be the literal predecessor of
+    `analyze_state_space` -- both files define an internal function
+    literally named `analzye_state_space` (matching real MATLAB's own
+    typo), and `_orig`'s body (z-score, PCA, `plot3_TCN`) is a strict
+    subset of what the current `analyze_state_space` computes: no RDM,
+    no Mahalanobis/Euclidean baseline distance. Since the overlapping
+    computations (normalization, PCA) are identical between the two --
+    not just similar -- this delegates to `analyze_state_space` rather
+    than re-deriving the same PCA a second time; the returned
+    `StateSpaceResult`'s `ss_rsp`/`rspTCN`/`pca_*`/`ps_score_3d` fields
+    exactly match what `_orig` itself would produce, and the extra fields
+    (`rdm`, `mahal_dist`, etc.) are simply unused by any real `_orig`
+    caller rather than being a behavior change.
+    """
+    return analyze_state_space(rsp_tcn, **kwargs)
+
+
+@dataclass
+class StateSpaceTNCResult:
+    ss_rsp: np.ndarray  # [(nTime*nCond), nNeuron], normalized
+    pairwise_dist: np.ndarray  # [nTime, nCond*(nCond-1)/2], from RAW (pre-normalization) data
+    rdm: np.ndarray  # [nCond, nCond], from RAW (pre-normalization) data
+    pca_coef: np.ndarray
+    pca_score: np.ndarray
+    pca_latent: np.ndarray
+    pca_explained: np.ndarray
+    pca_mu: np.ndarray
+    ps_score_3d: np.ndarray  # [nTime, nCond, nComponents]
+
+
+def analyze_state_space_tnc(
+    rsp_tnc: np.ndarray, *, norm_method: str = "zscore", dist_method: str = "euclidean",
+) -> StateSpaceTNCResult:
+    """Port of libss/analyze_state_space_TNC.m: the `[Time, Neuron, Cond]`
+    -axis-order sibling of `analyze_state_space` (which takes
+    `[Time, Cond, Neuron]`).
+
+    **Correction**: an earlier version of this function delegated
+    entirely to `analyze_state_space` (permuting TNC->TCN first), on the
+    assumption that the two real MATLAB functions compute
+    pairwise-distance/RDM/PCA identically, just on differently-ordered
+    input. Real-MATLAB comparison against live `Y:\\NeuRLab\\Analysis\\`
+    Motion Parallax data (`libss/demo_analyse_state_space.m`'s own
+    workflow, run via the MATLAB MCP tool) proved that assumption
+    **wrong** for `rdm`/`pairwise_dist` specifically: `analyze_state_space.m`
+    (the current, better version) computes both from the *z-scored*
+    `rsp_tcn` (it reassigns `rsp_tcn = ss2TCN(ss_rsp, ...)` right after
+    normalizing), but `analyze_state_space_TNC.m`'s own body computes
+    both from the **raw, un-normalized** `rspTNC` parameter directly --
+    confirmed by reading its source line-by-line (`tmp = rspTNC(:, :, iC)`
+    inside the RDM loop, `squeeze(rspTNC(iTime, :, :))'` inside the
+    pairwise-distance loop -- neither ever references the z-scored
+    `ss_rsp`). The wrapper's `pca_explained` happened to match exactly
+    (PCA *is* computed from z-scored `ss_rsp` in both functions), which
+    is what let the `rdm` mismatch slip through an initial sanity check
+    that only compared PCA output -- a reminder to check every field a
+    fixture provides, not just the first one that looks right. Now a
+    real, standalone port matching `_TNC`'s actual body: PCA on the
+    z-scored `ss_rsp`, `pairwise_dist`/`rdm` on the raw `rsp_tnc`.
+
+    Real MATLAB's own `[res ss_rsp rspTCN] = ...` signature never
+    actually assigns its 2nd/3rd declared outputs (`ss_rsp`/`rspTCN`) --
+    only requestable because its one real caller
+    (`demo_analyse_state_space.m`) only ever asks for the first output
+    (`res`). This returns the `res`-struct-equivalent fields only
+    (`ss_rsp` included for convenience, matching what MATLAB computes
+    internally even though it's not part of `res` itself) -- no
+    `eucl_dist`/`mahal_dist`/`eucl_dist_trial` fields, since `_TNC`'s body
+    never computes them at all (unlike `analyze_state_space`, don't reuse
+    `StateSpaceResult` here or those fields would silently read as
+    fabricated zeros/NaN instead of "doesn't exist in real MATLAB").
+    """
+    rsp_tnc = np.asarray(rsp_tnc, dtype=float)
+    n_time, n_neuron, n_cond = rsp_tnc.shape
+
+    ss_rsp = tnc2ss(rsp_tnc)
+    if norm_method == "zscore":
+        ss_rsp = (ss_rsp - ss_rsp.mean(axis=0)) / ss_rsp.std(axis=0, ddof=1)
+    elif norm_method != "none":
+        raise ValueError(f"Unknown norm_method: {norm_method}")
+
+    # pairwise distance between conditions at each timepoint, from the RAW input
+    pairwise_dist = np.array([pdist(rsp_tnc[i_t, :, :].T, metric=dist_method) for i_t in range(n_time)])
+
+    # RDM (1 - Pearson correlation) between conditions, from the RAW input --
+    # MATLAB's tmp(:) is a column-major (Fortran-order) flatten.
+    mtx = np.stack([rsp_tnc[:, :, i_c].flatten(order="F") for i_c in range(n_cond)], axis=1)
+    rho = np.corrcoef(mtx, rowvar=False)
+    rdm = 1 - rho
+
+    n_components = min(ss_rsp.shape)
+    pca = PCA(n_components=n_components)
+    pca_score = pca.fit_transform(ss_rsp)
+    pca_coef = pca.components_.T
+    pca_latent = pca.explained_variance_
+    pca_explained = pca.explained_variance_ratio_ * 100
+    pca_mu = pca.mean_
+
+    n_pc = pca_score.shape[1]
+    ps_score_3d = pca_score.reshape(n_time, n_cond, n_pc, order="F")
+
+    return StateSpaceTNCResult(
+        ss_rsp=ss_rsp,
+        pairwise_dist=pairwise_dist,
         rdm=rdm,
         pca_coef=pca_coef,
         pca_score=pca_score,

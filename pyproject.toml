@@ -12,6 +12,11 @@ dependencies = [
 
 [project.optional-dependencies]
 test = ["pytest>=7.0"]
+# Bundled static ffmpeg binary, so `animate_plot3_tcn(...).save('out.mp4')`
+# works without a system ffmpeg install. GIF export (writer='pillow')
+# needs no extra dependency at all. See CLAUDE.md / plotting.py's
+# animate_plot3_tcn docstring for the one-line rcParams setup needed.
+video = ["imageio-ffmpeg>=0.5"]
 
 [build-system]
 requires = ["setuptools>=68"]
