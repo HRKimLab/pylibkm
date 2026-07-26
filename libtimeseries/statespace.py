@@ -3,18 +3,19 @@
 # "Testing / MATLAB parity" section for the zscore ddof=1 / fitgmdist ddof=0
 # precision gotchas before touching the normalization or Mahalanobis code.
 #
-# NOT YET VALIDATED against real MATLAB (unlike the rest of this file) --
-# tnc2ss/tcn2tcn/tntr2tnc/psth2ss/analyze_state_space_trials/
-# analyze_state_space_orig/analyze_state_space_tnc/append_tn/
-# inc_update_tnc were ported ahead of a confirmed real caller (none found
-# in Z:\km_lab\km_internal as of this round -- see CLAUDE.md), at the
-# user's explicit request to port now and validate once a real call site
-# is located. Treat these as unverified until then.
+# psth2ss/analyze_state_space_orig/analyze_state_space_tnc/cluster_psths
+# are now validated against real MATLAB (demo_analyse_state_space.m's
+# real Motion Parallax + probe-recording workflow, see CLAUDE.md's libss
+# Scope entry and tests/test_statespace_libss.py). tnc2ss/tcn2tcn/
+# tntr2tnc/analyze_state_space_trials/append_tn/inc_update_tnc remain
+# unvalidated -- ported ahead of a confirmed real caller at the user's
+# explicit request. Treat those specific functions as unverified.
 import warnings
 from dataclasses import dataclass
 
 import numpy as np
 from scipy.spatial.distance import pdist
+from sklearn.cluster import KMeans
 from sklearn.decomposition import PCA
 
 
@@ -514,4 +515,233 @@ def analyze_state_space_tnc(
         pca_explained=pca_explained,
         pca_mu=pca_mu,
         ps_score_3d=ps_score_3d,
+    )
+
+
+@dataclass
+class ClusterPsthsResult:
+    pop_data: np.ndarray  # [nNeuron, nTime], post NaN-cropping/exclusion
+    pop_data_x: np.ndarray  # [nTime]
+    pc_score: np.ndarray
+    pc_coef: np.ndarray
+    sm_pc_coef: np.ndarray  # smoothed first ndim_coef_disp PC coefficients
+    cid_kmeans: np.ndarray  # [nNeuron], 1-based cluster id
+    fig_dimred: object = None  # "Dim. reduction using pca, nDim=N" figure
+    fig_kmeans: object = None  # "k-means clustering based on PC scores, nclust=N" figure
+
+
+def cluster_psths(
+    comb_psth, *, nclust: int = 3, ndim: int = 10, dimred: str = "pca",
+    auto_crop_x: bool = True, preproc: str = "none",
+    ndim_coef_disp: int = 5, ndim_coef_disp_smooth_win: int = 5,
+    random_state: int = 0, ax=None, test_diff=0,
+) -> ClusterPsthsResult:
+    """Port of libtimeseries/cluster_psths.m, scoped to what its one real
+    caller (`demo_analyse_state_space.m`, via `plot_neuron_psths`) actually
+    exercises: `dimred='pca'`, `cluster_methods='kmeans'` (the default --
+    the function `return`s right after the kmeans section in real MATLAB
+    when this is set, so the hierarchical-tree/t-SNE tail below it is
+    genuinely dead code for every real call found), `test_diff=0`.
+
+    Not ported: `dimred='nnmf'/'sparse_nnmf'` (raises `NotImplementedError`),
+    the significance-testing branch (`test_diff` truthy --
+    `clusterPairSigTest`/`disp_multiple_comparison_results`, needs the
+    Parallel Computing Toolbox in real MATLAB and isn't exercised by the
+    one real call found), the hierarchical-cluster-tree/t-SNE tail
+    (`cluster_methods != 'kmeans'`, confirmed dead in practice per above),
+    `border`/`border2`/`x_refs`/`image_cmap`/`cl`/`separate_psth_plot`
+    (cosmetic reference-line/colormap/clipping options, unexercised).
+
+    `comb_psth` may be a plain `[nNeuron, nTime]` array (real MATLAB's
+    `'double'` branch -- e.g. `avg_psths.rate_rsp` pulled out of a `Psth`
+    beforehand, matching `demo_analyse_state_space.m`'s own call) or a
+    `Psth`-like object with `.rate_rsp`/`.x`/`.grpid` attributes (real
+    MATLAB's `'struct'` branch, matching `plot_neuron_psths.m`'s own
+    internal call). `kmeans`'s cluster seeding uses scikit-learn's
+    `init='k-means++'` as the intended-behavior equivalent of real
+    MATLAB's `kmeansinit` (a similar spread-seed heuristic, not a literal
+    port of that specific algorithm -- clustering results are inherently
+    seed/implementation-sensitive and nothing downstream depends on an
+    exact cluster-id match).
+
+    Validated against a live MATLAB run of real MATLAB's own
+    `cluster_psths(avg_psths.rate_rsp, 'test_diff', 0)` call
+    (`demo_analyse_state_space.m`'s final cell, `probe_recording_sample.mat`,
+    10 real units) after the user fixed a real, pre-existing bug that
+    used to crash the caller before reaching this function (see
+    `plot_neuron_psths`'s docstring) -- PCA/reconstruction outputs
+    matched visually and numerically, and `cid_kmeans`'s *grouping*
+    (which units land in the same cluster) matched real MATLAB's
+    `[1 3 1 1 3 3 1 1 2 3]` exactly, modulo arbitrary cluster-label
+    numbering (expected, given the `kmeansinit`-vs-`k-means++` seeding
+    difference noted above -- the grouping matching exactly despite that
+    is what matters). See `tests/test_statespace_libss.py`'s
+    `test_cluster_psths_matches_matlab_clustering`. Not independently
+    re-checked: the excluded branches (`test_diff`, hierarchical-tree/
+    t-SNE, `nnmf`) -- the one real call never exercises them.
+    """
+    import matplotlib.pyplot as plt
+
+    from .colors import get_cmap, get_parula_cmap
+
+    if test_diff:
+        raise NotImplementedError(
+            "cluster_psths: test_diff significance testing not ported (needs the Parallel Computing "
+            "Toolbox in real MATLAB, unexercised by the one real caller found) -- pass test_diff=0"
+        )
+
+    if hasattr(comb_psth, "rate_rsp"):
+        pop_data = np.asarray(comb_psth.rate_rsp, dtype=float)
+        pop_data_x = np.asarray(comb_psth.x, dtype=float)
+        b_v_grp = ~np.isnan(np.asarray(comb_psth.grpid, dtype=float))
+    else:
+        pop_data = np.asarray(comb_psth, dtype=float)
+        pop_data_x = np.arange(1, pop_data.shape[1] + 1, dtype=float)
+        b_v_grp = np.ones(pop_data.shape[0], dtype=bool)
+
+    n_neuron = pop_data.shape[0]
+    ndim = min(ndim, n_neuron)
+
+    if auto_crop_x:
+        b_vx = ~np.any(np.isnan(pop_data), axis=0)
+        pop_data = pop_data[:, b_vx]
+        pop_data_x = pop_data_x[b_vx]
+        print(f"remove {(~b_vx).sum()} data points that contain NaNs => {b_vx.sum()} valid data points")
+
+    b_v = b_v_grp & ~np.any(np.isnan(pop_data), axis=1)
+    print(f"exclude {(~b_v).sum()}/{b_v.size} neurons whose grp or data contain NaN")
+    pop_data = pop_data[b_v, :]
+
+    if preproc == "zscore":
+        # MATLAB's bare zscore(X) normalizes each COLUMN (dim 1) independently.
+        pop_data = (pop_data - pop_data.mean(axis=0)) / pop_data.std(axis=0, ddof=1)
+    elif preproc != "none":
+        raise ValueError(f"Unknown norm method: {preproc}")
+
+    ndim = min(ndim, pop_data.shape[0])
+
+    if dimred not in ("pca", "PCA"):
+        raise NotImplementedError(f"dimred={dimred!r} not ported -- only 'pca' (nnmf/sparse_nnmf unexercised by the one real caller found)")
+
+    n_components = min(ndim, min(pop_data.shape))
+    pca = PCA(n_components=n_components)
+    pc_score = pca.fit_transform(pop_data)
+    pc_coef = pca.components_.T
+    pc_explained = pca.explained_variance_ratio_ * 100
+    tot_explained = np.cumsum(pc_explained)
+
+    n_disp = min(ndim_coef_disp, pc_coef.shape[1])
+    if ndim_coef_disp_smooth_win and ndim_coef_disp_smooth_win > 0:
+        kernel = np.ones(ndim_coef_disp_smooth_win) / ndim_coef_disp_smooth_win
+        sm_pc_coef = np.column_stack([np.convolve(pc_coef[:, i], kernel, mode="same") for i in range(n_disp)])
+    else:
+        sm_pc_coef = pc_coef[:, :n_disp]
+
+    nclust_eff = min(nclust, pop_data.shape[0])
+    km = KMeans(n_clusters=nclust_eff, init="k-means++", n_init=10, random_state=random_state)
+    cid_kmeans = km.fit_predict(pc_score) + 1  # 1-based, matching MATLAB
+
+    # --- figure 1: "Dim. reduction using pca, nDim = N" (real MATLAB's
+    # setpanel(2,2,...) figure). Real MATLAB's `p.gna` ("get next panel")
+    # fills panels COLUMN-MAJOR (top-to-bottom within a column, then the
+    # next column) -- same convention as MATLAB's own `(:)` flattening
+    # elsewhere in this project -- not row-major. Call order in the real
+    # source is heatmap, PC-lines, reconstructed, variance-explained, but
+    # that lands as heatmap=(1,1) top-left, PC-lines=(2,1) BOTTOM-left,
+    # reconstructed=(1,2) TOP-right, variance=(2,2) bottom-right --
+    # confirmed against the real exported figure (an earlier draft
+    # assumed row-major and put PC-lines top-right/reconstructed
+    # bottom-left, swapped). ------------------------------------------------
+    fig1, ax_grid = plt.subplots(2, 2, figsize=(9, 8))
+    (ax_pop, ax_recon), (ax_pc, ax_var) = ax_grid
+
+    im0 = ax_pop.imshow(pop_data, aspect="auto", cmap=get_parula_cmap())
+    ax_pop.set_ylabel("Obs. #")
+    ax_pop.set_xlabel("Variables or Time")
+    ax_pop.set_title(f"{pop_data.shape[0]} obs * {pop_data.shape[1]} variables data")
+    fig1.colorbar(im0, ax=ax_pop)
+
+    ax_pc.plot(sm_pc_coef)
+    ax_pc.legend([f"PC{i + 1}" for i in range(n_disp)], fontsize=8)
+    ax_pc.set_title(f"PCs, nDim = {ndim}")
+
+    est_pop_data = pc_score[:, : min(pc_score.shape[1], ndim)] @ pc_coef[:, : min(pc_coef.shape[1], ndim)].T
+    im2 = ax_recon.imshow(est_pop_data, aspect="auto", cmap=get_parula_cmap())
+    ax_recon.set_title(f"Reconstructed data using nDim = {ndim}")
+    fig1.colorbar(im2, ax=ax_recon)
+
+    ax_var.plot(pc_explained[:10], "-o", ms=3, label="Ind")
+    ax_var.plot(tot_explained[:10], "-o", ms=3, label="Accum")
+    ax_var.set_ylim(0, 100)
+    ax_var.set_xlabel("PC")
+    ax_var.set_ylabel("% variance")
+    ax_var.legend()
+    ax_var.set_title("% variance explained")
+
+    fig1.suptitle(f"Dim. reduction using {dimred}, nDim = {ndim}")
+    fig1.tight_layout()
+
+    # --- figure 2: "k-means clustering based on PC scores, nclust = N"
+    # (real MATLAB's p1.pack('h', {1/4 1/4 1/2}) 3-column layout: col 1 =
+    # 2D/3D PC-score projections, col 2 = sorted-by-cluster raster +
+    # cluster-size bar, col 3 (real MATLAB's plot_timecourse-via-
+    # use_this_psth raster+average-line pair -- reproduced here directly
+    # via compute_avggrp/plot_psma on the same sorted data instead of
+    # going through the still-unported use_this_psth reuse path, since
+    # the effect is identical: a per-cluster mean+SEM trace) -------------
+    cmap = get_cmap(int(cid_kmeans.max()))
+    point_colors = cmap[cid_kmeans - 1]
+    i_s = np.argsort(cid_kmeans, kind="stable")
+
+    from .plot_timecourse import image_continuous_array
+
+    fig2 = plt.figure(figsize=(15, 8))
+    outer = fig2.add_gridspec(1, 3, width_ratios=[1, 1, 2])
+    # extra hspace in col1 -- the 3D projection's own title/tick labels
+    # otherwise collide with the 2D scatter above it (matplotlib's 3D
+    # axes don't reserve layout space the way 2D axes do).
+    col1 = outer[0].subgridspec(2, 1, height_ratios=[1, 1], hspace=0.35)
+    col2 = outer[1].subgridspec(2, 1, height_ratios=[1, 1])
+    col3 = outer[2].subgridspec(2, 1, height_ratios=[0.7, 0.3])
+
+    ax_2d = fig2.add_subplot(col1[0])
+    ax_2d.scatter(pc_score[:, 0], pc_score[:, 1], c=point_colors, s=30)
+    ax_2d.set_title("Projection on a 2D plane")
+    ax_2d.set_xlabel("PC1")
+    ax_2d.set_ylabel("PC2")
+
+    ax_3d = fig2.add_subplot(col1[1], projection="3d")
+    if pc_score.shape[1] >= 3:
+        ax_3d.scatter(pc_score[:, 0], pc_score[:, 1], pc_score[:, 2], c=point_colors, s=30)
+    ax_3d.set_title("Projection on a 3D space")
+    ax_3d.set_xlabel("PC1")
+    ax_3d.set_ylabel("PC2")
+    ax_3d.set_zlabel("PC3")
+
+    ax_sorted = fig2.add_subplot(col2[0])
+    image_continuous_array(pop_data_x, pop_data[i_s, :], cid_kmeans[i_s], ax=ax_sorted, cmap=cmap, adjust_clim=1.0)
+    ax_sorted.set_title("Sorted by cluster")
+
+    ax_freq = fig2.add_subplot(col2[1])
+    cluster_sizes = np.array([(cid_kmeans == c).sum() for c in range(1, nclust_eff + 1)])
+    ax_freq.bar(np.arange(1, nclust_eff + 1), cluster_sizes)
+    ax_freq.set_xlabel("Cluster ID")
+    ax_freq.set_ylabel("Frequency")
+
+    ax_raster2 = fig2.add_subplot(col3[0])
+    image_continuous_array(pop_data_x, pop_data[i_s, :], cid_kmeans[i_s], ax=ax_raster2, cmap=cmap, adjust_clim=1.0, show_colorbar=False)
+    ax_raster2.set_title(f"N={pop_data.shape[0]}/{pop_data.shape[0]}(-0)")
+
+    ax_avg = fig2.add_subplot(col3[1])
+    from .avggrp import compute_avggrp
+    from .plot_timecourse import plot_psma
+
+    cluster_psth = compute_avggrp(pop_data_x, pop_data[i_s, :], cid_kmeans[i_s].astype(float))
+    plot_psma(cluster_psth, cmap=cmap, ax=ax_avg, show_legend=True)
+
+    fig2.suptitle(f"k-means clustering based on PC scores, nclust = {nclust_eff}")
+
+    return ClusterPsthsResult(
+        pop_data=pop_data, pop_data_x=pop_data_x, pc_score=pc_score, pc_coef=pc_coef,
+        sm_pc_coef=sm_pc_coef, cid_kmeans=cid_kmeans, fig_dimred=fig1, fig_kmeans=fig2,
     )

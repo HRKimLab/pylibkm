@@ -661,3 +661,135 @@ def plot_timecourse(
         axes = (ax_raster, ax_psth)
 
     return PlotTimecourseResult(axes=axes, psth=psth, quant_res=quant_res)
+
+
+def plot_mtimecourses(
+    ms_time, trigger, start_time, end_time, grp, *data_streams,
+    event=None, event_header=None, n_row: int | None = None, n_col: int | None = None,
+    titles: list | None = None, y_labels: list | None = None, **timecourse_kwargs,
+):
+    """Port of libtimeseries/plot_mtimecourses.m: one `plot_timecourse`
+    call per data stream, laid out in an `n_row` x `n_col` grid, one
+    matplotlib figure per page once the grid fills -- same auto-pagination
+    treatment as `population.py:plot_mpsths_table`'s port of the real
+    `setpanel`/`gnp` mechanism, not a literal port of the `panel`-toolbox
+    layout code itself.
+
+    Not ported (unexercised by this module's one real caller,
+    `plot_neuron_psths`/`demo_analyse_state_space.m`): `xdist` (fixed-
+    window mode), `n_per_plot>1` ("superimpose several neurons per
+    panel"), the outside-legend `split_v` cosmetic space reservation, and
+    all of the axis-tick/margin cosmetic cleanup real MATLAB does via
+    `reduce_axis_tick`/`atitle`/manual `set(...)` calls -- matplotlib's
+    default spacing is used instead, same "MATLAB figure/axis-layout
+    cosmetics" exclusion precedent as elsewhere in this project.
+
+    `ms_time` doubles as real MATLAB's stream-vs-timestamp dispatch
+    signal: a stream is any data stream whose length equals `len(ms_time)`
+    -- passing the literal string `'timestamp'` (as `plot_neuron_psths`
+    does) forces every stream down the timestamp branch, replicating real
+    MATLAB's `numel(cV{iV}) == numel(ms_time)` check where `numel('timestamp')`
+    (9) is never going to coincidentally match a real spike-count or
+    sample-count array.
+
+    Returns `(axes, tot_psth)`: `axes` is a `[2, n_stream]` object array
+    (row 0 = raster axes, row 1 = psth axes, matching `plot_timecourse`'s
+    own `(ax_raster, ax_psth)` pair), `tot_psth` is a `[n_stream]` list of
+    each stream's `Psth`.
+    """
+    import matplotlib.pyplot as plt
+
+    n_v = len(data_streams)
+    if n_row is None and n_col is None:
+        n_row, n_col = {
+            **{n: (2, 2) for n in range(1, 5)},
+            **{n: (2, 3) for n in range(5, 7)},
+            **{n: (3, 3) for n in range(7, 10)},
+            **{n: (3, 4) for n in range(10, 13)},
+            **{n: (3, 5) for n in range(13, 16)},
+            **{n: (4, 5) for n in range(16, 21)},
+        }[n_v]
+    elif n_row is None:
+        n_row = -(-n_v // n_col)
+    elif n_col is None:
+        n_col = -(-n_v // n_row)
+
+    page_size = n_row * n_col
+    axes = np.full((2, n_v), None, dtype=object)
+    tot_psth: list = [None] * n_v
+
+    is_stream_len = len(ms_time) if hasattr(ms_time, "__len__") and not isinstance(ms_time, str) else None
+
+    for page_start in range(0, n_v, page_size):
+        streams_page = data_streams[page_start : page_start + page_size]
+        fig, grid = plt.subplots(
+            2 * n_row, n_col, figsize=(3.6 * n_col, 3.2 * n_row), squeeze=False,
+        )
+
+        for j, stream in enumerate(streams_page):
+            i_v = page_start + j
+            i_r, i_c = divmod(j, n_col)
+            ax_raster = grid[2 * i_r, i_c]
+            ax_psth = grid[2 * i_r + 1, i_c]
+
+            if is_stream_len is not None and len(stream) == is_stream_len:
+                data_type = "stream"
+                win_len = timecourse_kwargs.pop("win_len", 100) if "win_len" not in timecourse_kwargs else timecourse_kwargs["win_len"]
+            else:
+                data_type = "timestamp"
+                win_len = 100 if titles is None else 200
+
+            result = plot_timecourse(
+                data_type, stream, trigger, start_time, end_time, grp,
+                win_len=win_len, event=event, event_header=event_header,
+                ax_raster=ax_raster, ax_psth=ax_psth,
+                **{k: v for k, v in timecourse_kwargs.items() if k != "win_len"},
+            )
+            axes[0, i_v] = ax_raster
+            axes[1, i_v] = ax_psth
+            tot_psth[i_v] = result.psth
+
+            if titles is not None:
+                ax_raster.set_title(titles[i_v])
+            if y_labels is not None:
+                ax_psth.set_ylabel(y_labels[i_v])
+
+        fig.tight_layout()
+
+    return axes, tot_psth
+
+
+def plot_neuron_psths(motor_time, c_neurons, ab, st, ed, grp, *, unit_name=None, event=None, event_header=None,
+                       n_row: int = 3, n_col: int = 4, **kwargs):
+    """Port of libtimeseries/plot_neuron_psths.m: plot psths and run a
+    population-clustering analysis for a single-session multi-unit
+    dataset (e.g. Neuropixels/2-photon). `save_fpath`/`n_per_plot`
+    aren't ported (per-panel PNG export and multi-neuron-per-panel
+    overlay -- neither exercised by the one real caller found,
+    `demo_analyse_state_space.m`).
+
+    Returns `(axes, avg_psths, pop_psths)`: `avg_psths` is the combined
+    `plot_mpsths` result across all units (`homogenize=False`, matching
+    real MATLAB), `pop_psths` is `{unit_name: Psth}`.
+    """
+    from .population import plot_mpsths
+
+    if unit_name is None:
+        unit_name = [f"N{i + 1}" for i in range(len(c_neurons))]
+
+    axes, tot_psth = plot_mtimecourses(
+        motor_time, ab, st, ed, grp, *c_neurons,
+        event=event, event_header=event_header, n_row=n_row, n_col=n_col, titles=unit_name,
+        **kwargs,
+    )
+
+    pop_psths = dict(zip(unit_name, tot_psth))
+
+    import matplotlib.pyplot as plt
+
+    from .population import plot_mpsths
+
+    _fig, ax = plt.subplots()
+    avg_psths, _psths_out = plot_mpsths(pop_psths, homogenize=False, ax=ax)
+
+    return axes, avg_psths, pop_psths

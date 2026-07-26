@@ -12,8 +12,9 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from libtimeseries.plot_timecourse import plot_neuron_psths
 from libtimeseries.psth_io import dict_to_psth, load_psth_fpaths
-from libtimeseries.statespace import analyze_state_space_orig, analyze_state_space_tnc, psth2ss
+from libtimeseries.statespace import analyze_state_space_orig, analyze_state_space_tnc, cluster_psths, psth2ss
 
 DATA_ROOT = Path(r"Y:\NeuRLab\Analysis")
 SUBJECTS = [100001, 100002]
@@ -22,6 +23,13 @@ FNAME = "MotionParallaxFix_t0_psth_phase0_w80.mat"
 requires_motion_parallax_data = pytest.mark.skipif(
     not all((DATA_ROOT / str(s) / FNAME).exists() for s in SUBJECTS),
     reason=f"Motion Parallax fixture data not found under {DATA_ROOT}",
+)
+
+PROBE_RECORDING_FPATH = Path(r"Z:\km_lab\libkm\libtimeseries\probe_recording_sample.mat")
+
+requires_probe_recording_data = pytest.mark.skipif(
+    not PROBE_RECORDING_FPATH.exists(),
+    reason=f"probe_recording_sample.mat not found at {PROBE_RECORDING_FPATH}",
 )
 
 
@@ -111,3 +119,70 @@ def test_analyze_state_space_tnc_matches_matlab(mp0_phase0_state_space):
     np.testing.assert_allclose(
         res.pairwise_dist[99, :5], [184.4207, 176.8000, 169.2657, 182.3086, 171.1037], atol=1e-3
     )
+
+
+@pytest.fixture(scope="module")
+def probe_recording_neuron_psths():
+    """Reproduces demo_analyse_state_space.m's real final cell:
+    probe_recording_sample.mat (10 real units, 207 trials) through
+    plot_neuron_psths. Real MATLAB's own call for this exact data used to
+    crash (a genuine nanstd/compute_avggrp.m size-mismatch bug) -- fixed
+    by the user in the real MATLAB source, then re-validated here."""
+    from scipy.io import loadmat
+
+    d = loadmat(str(PROBE_RECORDING_FPATH), squeeze_me=True)
+    c_spikes = [np.atleast_1d(np.asarray(u, dtype=float)).ravel() for u in d["cSpikes"]]
+    trial_start = np.asarray(d["trial_start"], dtype=float).ravel()
+    rew_on = np.asarray(d["rew_on"], dtype=float).ravel()
+
+    axes, avg_psths, pop_psths = plot_neuron_psths(
+        "timestamp", c_spikes, trial_start, -2000, 10000, None,
+        n_row=2, n_col=3, event=rew_on, event_header=["RewOn"],
+    )
+    return avg_psths, pop_psths
+
+
+@requires_probe_recording_data
+def test_plot_neuron_psths_matches_matlab(probe_recording_neuron_psths):
+    avg_psths, pop_psths = probe_recording_neuron_psths
+    assert avg_psths.rate_rsp.shape == (10, 1201)
+    assert len(pop_psths) == 10
+
+    expected = np.array(
+        [
+            [1.76328502, 1.78743961, 1.73913043, 1.78743961, 1.76328502],
+            [12.02898551, 12.51207729, 12.60869565, 12.53623188, 12.58454106],
+        ]
+    )
+    np.testing.assert_allclose(avg_psths.rate_rsp[:2, :5], expected, atol=1e-6)
+    assert np.nansum(avg_psths.rate_rsp) == pytest.approx(150112.077295, abs=1e-2)
+
+
+@requires_probe_recording_data
+def test_cluster_psths_matches_matlab_clustering(probe_recording_neuron_psths):
+    """Real MATLAB's cid_kmeans = [1 3 1 1 3 3 1 1 2 3] (1-based, arbitrary
+    label numbering per k-means run) -- compared here by grouping
+    (which units end up in the same cluster), not by exact label value,
+    since cluster-id numbering is inherently arbitrary/seed-dependent."""
+    avg_psths, _pop_psths = probe_recording_neuron_psths
+    result = cluster_psths(avg_psths.rate_rsp, test_diff=0)
+    assert result.cid_kmeans.shape == (10,)
+
+    matlab_labels = np.array([1, 3, 1, 1, 3, 3, 1, 1, 2, 3])
+
+    def grouping(labels):
+        return {frozenset(np.flatnonzero(labels == lab)) for lab in np.unique(labels)}
+
+    assert grouping(result.cid_kmeans) == grouping(matlab_labels)
+
+
+@requires_probe_recording_data
+def test_psth2ss_pop_psths_matches_matlab(probe_recording_neuron_psths):
+    """Covers the real script's own final line, corrected to
+    psth2ss(pop_psths) instead of psth2ss(avg_psths) -- see
+    main_probe_recording's docstring in libss/demo_analyse_state_space.py."""
+    _avg_psths, pop_psths = probe_recording_neuron_psths
+    ss_rsp, rsp_tcn, names = psth2ss(pop_psths)
+    assert ss_rsp.shape == (1201, 10)
+    assert rsp_tcn.shape == (1201, 1, 10)
+    assert len(names) == 10

@@ -128,7 +128,16 @@ Dependencies: numpy, scipy, matplotlib, scikit-learn (PCA), pytest.
   `plot_psma` (mean+/-SEM PSTH), `mark_group_on_plot`, `get_plot_range`, event-overlay
   helpers (`compute_events_on_psth`/`plot_events_on_psth`/`plot_events_on_raster`),
   `shade_plot`. Parallels `plotting.py`'s MD equivalents. See `demo/` for a worked
-  example and MATLAB-vs-Python visual comparison.
+  example and MATLAB-vs-Python visual comparison. Also `plot_mtimecourses`/
+  `plot_neuron_psths` -- previously deferred ("gated on `plot_timecourse`'s
+  `use_this_psth` raster-reuse path," see Scope below) until a real caller
+  (`demo_analyse_state_space.m`'s final cell, via `libtimeseries/probe_recording_sample.mat`)
+  turned out not to actually need that path at all for its own real call. Ported
+  as a simplified matplotlib-grid layout (one `plot_timecourse` call per data
+  stream, auto-paginating into a new figure every `n_row*n_col` streams -- same
+  `setpanel`/`gnp`-replication precedent as `population.py:plot_mpsths_table`,
+  not a literal `panel`-toolbox port) -- see their own docstrings for exactly
+  what's excluded (`xdist`, `n_per_plot>1`, cosmetic tick/margin cleanup).
 - `psth_io.py` -- PSTH persistence: `save_psth` (port of `asave_psth.m`),
   `load_psth` (Python equivalent of MATLAB's plain `load(fpath)`),
   `load_psth_fpaths` (port of `load_psth_fpaths.m`: load+combine a list of
@@ -187,7 +196,7 @@ Dependencies: numpy, scipy, matplotlib, scikit-learn (PCA), pytest.
   loaders already return. See "Scope" below for what's deliberately not
   ported out of this category, and `tests/test_population.py`/`demo/` for
   validation.
-- `statespace.py` -- `tcn2ss`/`ss2tcn` (careful: `order='F'` reshapes, to match MATLAB column-major semantics) and `analyze_state_space` (z-score, pairwise/Euclidean/Mahalanobis distance, RSA, PCA). Also the rest of `libss` (`tnc2ss`, `tcn2tcn`, `tntr2tnc`, `psth2ss`, `analyze_state_space_trials`, `analyze_state_space_orig`, `analyze_state_space_tnc`, `TrialBuffer`/`init_trial_buffer`/`append_tn`, `WelfordAccumulator`/`init_welford_accumulator`/`inc_update_tnc`) -- ported ahead of a confirmed real caller, see the `libss` Scope entry below for why and for what's NOT yet validated. `analyze_state_space_orig`/`analyze_state_space_tnc` are thin wrappers around `analyze_state_space` itself (confirmed exact numeric equivalence for every field either predecessor actually computes -- see their own docstrings), not independent re-implementations. `append_tn`/`inc_update_tnc` replace real MATLAB's script-global `gPopRsp` accumulator (`global gPopRsp`) with explicit `TrialBuffer`/`WelfordAccumulator` dataclasses threaded through each call, same "no ambient MATLAB globals" treatment as `gP.cmap` elsewhere in this port.
+- `statespace.py` -- `tcn2ss`/`ss2tcn` (careful: `order='F'` reshapes, to match MATLAB column-major semantics) and `analyze_state_space` (z-score, pairwise/Euclidean/Mahalanobis distance, RSA, PCA). Also the rest of `libss` (`tnc2ss`, `tcn2tcn`, `tntr2tnc`, `psth2ss`, `analyze_state_space_trials`, `analyze_state_space_orig`, `analyze_state_space_tnc`, `TrialBuffer`/`init_trial_buffer`/`append_tn`, `WelfordAccumulator`/`init_welford_accumulator`/`inc_update_tnc`, `cluster_psths`) -- ported ahead of a confirmed real caller, see the `libss` Scope entry below for why and for what's NOT yet validated. `analyze_state_space_orig` is a thin wrapper around `analyze_state_space` itself (confirmed exact numeric equivalence for every field the predecessor actually computes -- see its own docstring). `analyze_state_space_tnc` is now a real, standalone port, NOT a wrapper -- an earlier wrapper version got `pca_explained` right but `rdm`/`pairwise_dist` wrong; see the `libss` Scope entry below for the real-MATLAB-comparison story. `append_tn`/`inc_update_tnc` replace real MATLAB's script-global `gPopRsp` accumulator (`global gPopRsp`) with explicit `TrialBuffer`/`WelfordAccumulator` dataclasses threaded through each call, same "no ambient MATLAB globals" treatment as `gP.cmap` elsewhere in this port. `cluster_psths` (PCA + k-means population clustering, port of `libtimeseries/cluster_psths.m` despite living here -- matches that file's own "See also analyze_state_space, psth2ss, TCN2ss, ss2TCN" cross-reference) is scoped to what its one real caller (`demo_analyse_state_space.m`'s final cell, via `plot_neuron_psths`) actually exercises: `dimred='pca'`, `cluster_methods='kmeans'` (real MATLAB `return`s right after this section when set, making the hierarchical-tree/t-SNE tail genuinely dead code for every real call found) -- see its own docstring for the full exclusion list and why real-MATLAB parity for this one specific function couldn't be checked this round. All of `cluster_psths`'/`demo_analyse_state_space.py`'s `imagesc`-equivalent heatmaps (population response, RDM, reconstructed data, PCA `|coef|`) use `colors.get_parula_cmap()`, not a matplotlib built-in -- caught via direct user review against the artifact (an early draft used `cmap="viridis"` for these, a real, visible color-scheme mismatch against real MATLAB's default `imagesc` colormap), same fidelity requirement `image_continuous_array` already enforces elsewhere in this project.
 - `plotting.py` -- `plot_raster_image` + `plot_psma_md` (nNeuron==1), `plot_mxmygrp_tr` + `plot_two_neuron_trajectory` (nNeuron==2), `plot3_tcn` (nNeuron>2, PCA trajectory). Also `plot_tcn` (2D predecessor of `plot3_tcn` -- real MATLAB's own doc comment says "Please use plot3_TCN instead"), and the trajectory-animation family:
   - `animate_plot3_tcn`/`animate_plot_tcn` -- non-interactive, auto-play-once ports of `plot3_TCN.m`'s `travel_3D`/`plot_TCN.m`'s own frame loops as real `matplotlib.animation.FuncAnimation` objects (a moving `hTraveler`/`hTraveler3` marker + elapsed-time title update, `frame_step` defaulting to real MATLAB's own `round(nTime/500)` minimum-1 stride). `save_output`'s `VideoWriter` MP4 export is covered directly by `.save('out.mp4'/'out.gif')` on the returned `FuncAnimation` -- confirmed working end-to-end for both formats; GIF via the bundled `pillow` writer needs no extra setup, MP4 needs an `ffmpeg` binary (either on `PATH`, or install the optional `video` extra -- `pip install -e .[video]`, bundles a static `ffmpeg` via `imageio-ffmpeg` -- and set `plt.rcParams['animation.ffmpeg_path'] = imageio_ffmpeg.get_ffmpeg_exe()` once at startup).
   - `animate_plot3_tcn_interactive`/`animate_plot_tcn_interactive` -- button-driven ports of `plot3_TCN.m`'s real Travel/Pause/Resume `uicontrol` buttons (`plot_TCN.m` itself has no such buttons -- its 2D sibling here is added for API symmetry only, modeled on the 3D one). Real MATLAB's Pause/Resume uses `uiwait`/`uiresume` relying on MATLAB's reentrant callback dispatch during `drawnow`/`pause` -- no literal Python equivalent exists, so this instead uses matplotlib's own idiomatic play/pause primitive (`figure.canvas.new_timer`, started/stopped from `matplotlib.widgets.Button` click handlers) to reproduce the *same user-facing behavior* (Travel restarts from frame 0 even if paused mid-way; Pause halts; Resume continues without restarting) rather than the unportable mechanism -- same "implement the intended behavior" standard as everywhere else in this port. Needs an interactive backend to actually see the buttons respond (inert-but-constructible under `Agg`, same as MATLAB's own `uicontrol` with no display attached). Returns `fig`, with the `Button`/timer objects kept alive as `fig._pylibkm_widgets` (matplotlib GCs unreferenced widgets, same footgun as `FuncAnimation`).
@@ -390,9 +399,16 @@ design decisions.
     category): `plot_mpsth_xneuron`'s `plot_type='both'` branch (1 real
     caller, `pop_DA_Uncertainty.m:154`), `plot_mpsth_xneuron_trials.m`'s
     `'both'` case (its one real caller, `pop_DA_Uncertainty_v2.m`, actually
-    uses the default `plot_type='psth'`, not `'both'`), `plot_mtimecourses.m`,
-    `plot_neuron_psths.m` (both real but thin usage, both bottom out in the
-    same raster machinery).
+    uses the default `plot_type='psth'`, not `'both'`).
+    ~~`plot_mtimecourses.m`, `plot_neuron_psths.m`~~ -- **correction**:
+    these two are **now ported** (see `plot_timecourse.py`'s module-map
+    entry above) -- their one real caller
+    (`demo_analyse_state_space.m`'s final cell, via `libtimeseries/probe_recording_sample.mat`)
+    turned out not to pass `use_this_psth` at all, so this specific
+    deferral reason didn't actually apply to them; the earlier note
+    conflated "bottoms out in the same raster machinery as the
+    `use_this_psth`-gated functions above" with "requires that specific
+    unported path," which wasn't true for either function's real usage.
   - **`plot_mpsths_table.m`/`filter_psth.m` are now ported** (real caller:
     `pop_DA_GCaMP_ramping.m`, via `protocol_specific/DARamping/
     pop_DA_GCaMP_ramping.py`) -- only `filter_psth.m` itself was needed,
@@ -867,6 +883,68 @@ design decisions.
   passes already-averaged psths), and `TrialBuffer`/`WelfordAccumulator`
   (`append_TN.m`/`inc_update_TNC.m` have no caller anywhere, including
   this demo -- only `test_append_TN.m`, a test file, exercises them).
+
+  **`demo_analyse_state_space.m` is now ported in full** (`libss/demo_analyse_state_space.py`
+  -- see its own "demo/" section entry below for the complete breakdown),
+  including its final cell: real single-session multi-unit spike data
+  (`libtimeseries/probe_recording_sample.mat`, 10 units, 207 trials)
+  through `plot_neuron_psths`/`cluster_psths`/`psth2ss`. This surfaced a
+  real finding: `plot_mtimecourses.m`/`plot_neuron_psths.m` (previously
+  misclassified as "gated on `use_this_psth`," see the correction in the
+  Part-2-population-plotting Scope bullet above) don't actually need that
+  path for their one real call, so they're ported now too
+  (`plot_timecourse.py`). Real MATLAB's own `plot_neuron_psths` call for
+  this exact real data **used to crash** (a genuine, pre-existing
+  `nanstd`/`compute_avggrp.m` array-size-mismatch bug, confirmed via the
+  MATLAB MCP tool, unrelated to this port) before ever reaching
+  `cluster_psths`/`psth2ss` -- the user fixed the bug directly in the
+  real MATLAB source, and a re-run afterward validated everything
+  downstream exactly: `plot_neuron_psths`'s `avg_psths.rate_rsp` (shape
+  `[10, 1201]`, corner values and sum all matching to full float
+  precision), `cluster_psths`'s k-means grouping (real MATLAB's
+  `cid_kmeans = [1 3 1 1 3 3 1 1 2 3]` groups units identically to this
+  port's own run -- compared by grouping, not exact label number, since
+  cluster-id numbering is inherently arbitrary/seed-dependent), and
+  `psth2ss(pop_psths)` (the real script's own final line as literally
+  written, `psth2ss(avg_psths)`, remains uncorrected/unconfirmed -- see
+  below -- but the intended-call substitution's shapes match real
+  MATLAB's `psth2ss(pop_psths)` exactly: `[1201, 10]`/`[1201, 1, 10]`).
+  Locked in as `tests/test_statespace_libss.py`'s
+  `test_plot_neuron_psths_matches_matlab`/`test_cluster_psths_matches_matlab_clustering`/
+  `test_psth2ss_pop_psths_matches_matlab` (gated behind a
+  `requires_probe_recording_data` skip marker). `cluster_psths` itself
+  is scoped to its one real call's exact settings (`dimred='pca'`,
+  `cluster_methods='kmeans'` default, `test_diff=0`) -- see
+  `statespace.py`'s module-map entry above for the full exclusion list
+  (those excluded branches -- significance testing, hierarchical-tree/
+  t-SNE, nnmf -- remain unvalidated, since the one real call never
+  exercises them). `cluster_psths` now draws **two** figures, matching
+  real MATLAB's own `setpanel(2,2,...)`/`p1.pack('h',{1/4 1/4 1/2})`
+  split exactly (an earlier draft combined everything into one 2x4
+  `matplotlib` grid and was missing 2 of real MATLAB's 6 panels --
+  caught via direct user review of the validation artifact): figure 1
+  ("Dim. reduction...") has the population heatmap/PC-coefficient-lines/
+  reconstructed-data/variance-explained 2x2 grid; figure 2 ("k-means
+  clustering...") has 3 unequal-width columns (1/4, 1/4, 1/2, via nested
+  `GridSpec`s) -- 2D/3D PC-score projections, sorted-by-cluster raster +
+  cluster-size bar, and a second sorted raster + per-cluster mean+SEM
+  line plot. That last pair is real MATLAB's `plot_timecourse`-via-
+  `use_this_psth` raster-reuse output -- reproduced here directly via
+  `compute_avggrp`/`plot_psma` on the same sorted data (same *effect*,
+  a per-cluster mean+SEM trace) rather than porting the `use_this_psth`
+  reuse mechanism itself. `ClusterPsthsResult` now exposes both figures
+  as `fig_dimred`/`fig_kmeans`. **Correction**: figure 1's panel
+  *positions* were initially wrong too (caught the same way, via direct
+  user review) -- real MATLAB's `p.gna` ("get next panel") fills a
+  `setpanel(2,2,...)` grid **column-major** (top-to-bottom within a
+  column, then the next column), same convention as MATLAB's own `(:)`
+  flattening elsewhere in this project, not row-major. The real call
+  order (heatmap, PC-lines, reconstructed, variance-explained) therefore
+  lands as heatmap=top-left, PC-lines=**bottom**-left,
+  reconstructed=**top**-right, variance=bottom-right -- confirmed against
+  the real exported figure. Don't assume row-major for any future
+  `setpanel`/`gna`-based panel layout without checking a real render
+  first.
   `plot_TCN.m` (2D predecessor
   of `plot3_TCN.m`, real MATLAB's own doc comment says "Please use
   plot3_TCN instead") is ported as `plot_tcn` in `plotting.py`. Both
@@ -1527,3 +1605,74 @@ MATLAB reference renders are guaranteed to use identical data. Writes
 history for the exact snippets), saving each figure with
 `exportgraphics` -- `drawnow; pause(0.3);` first, same blank-frame gotcha
 as the Part-2 population-plotting round above.
+
+`libss/demo_analyse_state_space.py` ports `libss/demo_analyse_state_space.m` **in
+full**, all 4 cells (see the `libss` Scope entry above for how this file
+was confirmed to be a real caller, not just the module's own demo
+scaffolding):
+1. The real Motion Parallax workflow (real lines 1-59): the
+   4-combination data-loading loop (`mp_types=[0,2]` x `phases=[0,180]`,
+   real files under `Y:\NeuRLab\Analysis\{100001,100002}\`), `psth2ss` +
+   `analyze_state_space`/`analyze_state_space_orig` on MP0 alone, the
+   phase0+phase180-combined analysis, `analyze_state_space_tnc` on the
+   combined TNC data, and the PCA-reprojection trajectory. Building this
+   caught a real bug in an early draft: MATLAB's
+   `TCN_MP = [TCN_MP0 TCN_MP180]` (a square-bracket horzcat on a 3D
+   array) concatenates along dimension 2 -- the *condition* axis in
+   MATLAB's `[Time,Cond,Neuron]` layout -- not neurons; the early draft
+   concatenated along the neuron axis instead (`axis=2` in this port's
+   own `[Time,Cond,Neuron]` convention), producing a phantom
+   230-"neuron" PCA that only surfaced downstream, in the
+   dimensionality-reduction cell, as a shape-mismatch crash against the
+   real 115-neuron data. Requires read access to `Y:\NeuRLab\Analysis\`,
+   same as `tests/test_statespace_libss.py`.
+2. A standalone synthetic sine/cosine dataset (real lines ~70-89,
+   unrelated to Motion Parallax data), exercising `plot_timecourse_md`
+   (already ported/validated elsewhere) on a synthetic 200-"neuron"
+   `[Time, Neuron]` stream array -- `randn`-seeded (`rng(0)` here; the
+   real MATLAB cell isn't seeded at all), so this is illustrative only,
+   same as real MATLAB's own intent. The user later wrapped real
+   MATLAB's `imagesc(ss_rsp)` call in `setfig(2,1); gna; ...; gna; ...`
+   (evidently meant to combine the heatmap and trajectory into one
+   figure) -- confirmed via the MATLAB MCP tool that this doesn't
+   actually work (`plot_timecourseMD`'s own plotting creates new figures
+   regardless of the caller's panel context, leaving the second panel
+   empty); the underlying `ss_rsp`/`trig` formula is unchanged, so no
+   Python code change was needed, just re-validation (see the artifact).
+3. The real script's final cell: `probe_recording_sample.mat`
+   (`Z:\km_lab\libkm\libtimeseries\`, 10 real units, 207 trials) through
+   `plot_neuron_psths` -> `cluster_psths` -> `psth2ss`. Real MATLAB's own
+   `plot_neuron_psths` call for this exact data **used to crash** before
+   even reaching `cluster_psths`/`psth2ss` -- confirmed via the MATLAB
+   MCP tool, a real `nanstd`/`compute_avggrp.m` array-size-mismatch bug,
+   unrelated to this port -- so this cell was initially validated only
+   structurally. The user then fixed the bug directly in the real MATLAB
+   source; a re-run confirmed exact numeric parity throughout
+   (`avg_psths.rate_rsp` shape/values/sum, `cluster_psths`'s k-means
+   *grouping* matching real MATLAB's `cid_kmeans` exactly modulo
+   arbitrary label numbering) -- see `tests/test_statespace_libss.py`.
+   Also corrects a second, separate real-script issue, still present in
+   the fixed MATLAB source: MATLAB's own final line,
+   `[ss_rsp rspTCN cF] = psth2ss(avg_psths)`, passes the single
+   combined-population `Psth` struct (`fieldnames` = struct field names
+   like `x`/`mean`, not per-neuron names) where `psth2ss` expects a
+   per-neuron cPSTH dict -- this port uses `psth2ss(pop_psths)` (the
+   per-neuron dict `plot_neuron_psths` also returns) instead, the
+   evidently-intended call, confirmed to match real MATLAB's own
+   `psth2ss(pop_psths)` shapes exactly when run directly. See
+   `main_probe_recording`'s own docstring for the full reasoning on both
+   points.
+
+Run with `.venv\Scripts\python.exe demo\demo_analyse_state_space.py`; writes
+`demo/output/py_ss_*.png` (01-05: Motion Parallax; 06-07: synthetic;
+08-09: probe recording). Each of the 3 cells above skips independently
+with a clear message if its own required data isn't reachable. To
+regenerate MATLAB-side references for cells 1 and 3, re-run the
+equivalent calls via `mcp__matlab__evaluate_matlab_code` against
+`Z:\km_lab\libkm\libss`/`Z:\km_lab\libkm\libtimeseries` (see this
+session's history for the exact snippets) -- note real MATLAB's own
+`analyze_state_space(TCN_MP0, ...)` call (single-MP0, no explicit
+`traj_cmap`) throws a real, pre-existing `traj_cmap`-indexing bug inside
+its own plotting code (documented in the validation artifact, not fixed
+-- its return value is immediately overwritten by a later call in the
+same real script anyway, so this never blocks the actual demo workflow).
