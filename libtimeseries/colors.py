@@ -31,12 +31,74 @@ _FIXED_CMAPS = {
 
 
 def get_cmap(n_color: int) -> np.ndarray:
-    """Default colormap for group coloring. Port of libutil/get_cmap.m
-    (fixed palette for n_color<=5, evenly-spaced hues otherwise as a stand-in
-    for the MATLAB `linspecer` dependency)."""
+    """Default colormap for group coloring. Port of libutil/get_cmap.m's
+    bottom fallback switch (fixed palette for n_color<=5, evenly-spaced
+    hues otherwise as a stand-in for the MATLAB `linspecer` dependency).
+    Does NOT replicate get_cmap.m's own `global gP; gP.cmap` override
+    check at the top of that function -- see `resolve_cmap` below for
+    that half."""
     if n_color in _FIXED_CMAPS:
         return np.array(_FIXED_CMAPS[n_color], dtype=float)
     hues = np.linspace(0, 1, n_color, endpoint=False)
     from matplotlib.colors import hsv_to_rgb
 
     return hsv_to_rgb(np.stack([hues, np.full(n_color, 0.65), np.full(n_color, 0.85)], axis=1))
+
+
+def resolve_cmap(n_color: int, override=None) -> np.ndarray:
+    """Port of get_cmap.m's `global gP; if isfield(gP, 'cmap') ...` override
+    check -- real MATLAB scripts routinely set a script-global `gP.cmap`
+    (e.g. `gP.cmap = gP.cs.autumn;`, a cell array indexed by n_color) right
+    before a population-plotting call, and every downstream `get_cmap(n)`
+    call picks it up implicitly through that global. This project doesn't
+    replicate MATLAB's ambient-workspace globals (see CLAUDE.md's "Known
+    deviations" for the same reasoning applied elsewhere) -- `override` is
+    the explicit-parameter equivalent, threaded through `plot_mpsths`/
+    `plot_mpsths_table`'s own `cmap` kwarg instead of a global variable.
+
+    `override` may be:
+    - `None` -- no override, same as `get_cmap(n_color)`.
+    - a `dict[int, array-like]` -- MATLAB's cell-array-indexed-by-n_color
+      case (`gP.cmap{nColor}`). Falls back to `jet(n_color)` if `n_color`
+      isn't a key (or maps to an empty entry), matching MATLAB's own
+      fallback in that branch exactly (not `get_cmap`'s bottom switch).
+    - a 2D array-like with `n_color` rows -- MATLAB's fixed-`double` case
+      (`gP.cmap` itself is an `[n_color, 3]` matrix). Falls through to
+      `get_cmap(n_color)` if the row count doesn't match `n_color`, same
+      as MATLAB (the `double` case only returns early on an exact match).
+    - a callable `f(n_color) -> [n_color, 3+]` -- MATLAB's function-handle
+      case (`gP.cmap = @hsv`/`@autumn`). `n_color == 1` special-cases to
+      black, matching MATLAB's own `if nColor == 1, cmap = [0 0 0]`.
+
+    Any resulting RGB values >1 are treated as 0-255 scale and divided
+    down, matching MATLAB's own `if any(any(cmap > 1)), cmap = cmap/255`.
+    """
+    if override is None:
+        return get_cmap(n_color)
+
+    if isinstance(override, dict):
+        entry = override.get(n_color)
+        if entry is None or len(entry) == 0:
+            import matplotlib.pyplot as plt
+
+            cmap = plt.cm.jet(np.linspace(0, 1, n_color))[:, :3]
+        else:
+            cmap = np.asarray(entry, dtype=float)
+        if np.any(cmap > 1):
+            cmap = cmap / 255.0
+        return cmap
+
+    if callable(override):
+        if n_color == 1:
+            return np.array([[0.0, 0.0, 0.0]])
+        cmap = np.asarray(override(n_color), dtype=float)[:, :3]
+        if np.any(cmap > 1):
+            cmap = cmap / 255.0
+        return cmap
+
+    cmap = np.asarray(override, dtype=float)
+    if cmap.shape[0] == n_color:
+        if np.any(cmap > 1):
+            cmap = cmap / 255.0
+        return cmap
+    return get_cmap(n_color)

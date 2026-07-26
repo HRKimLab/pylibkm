@@ -40,12 +40,44 @@ library, as opposed to the library itself. Currently:
 `protocol_specific/DARamping/pop_DA_GCaMP_ramping.py` (lines 1-433 of
 the real `pop_DA_GCaMP_ramping.m` -- see its own module docstring for
 exactly what's in/out of scope) and its one real dependency,
-`get_training_days.py` (port of `GET_TRAINING_DAYS.m`). **File
-organization rule**: a new file corresponding 1:1 to a real `.m` file
-goes in that file's natural mirrored location (`libkm`-tree files into
-the package structure below, `km_internal\protocol_specific\...` files
-into `protocol_specific/...`); anything with no such correspondence goes
-in a new `protocol_general/` directory instead (not needed yet).
+`get_training_days.py` (port of `GET_TRAINING_DAYS.m`); also
+`pop_DASensor_ramping.py`, `pop_DA_Uncertainty.py`, and
+`pop_DARamping_rev1.py` (lines 1-604 of the real
+`pop_DARamping_rev1.m`, excluding 3D fiber-position histology at
+421-519 and a standalone speed-profile simulation at 561-604 -- same
+exclusion precedent as the other DARamping scripts; validated against a
+live MATLAB MCP run: population loading, all 4 boolean cohort flags,
+all 12 psth families, and both `plot_mpsths_table` batteries across 32
+data tags match exactly). Porting `pop_DARamping_rev1.py` surfaced a
+real bug in the first draft, not in MATLAB: the script computes two
+similar-looking session-list variables from two separate
+`get_datanames(cD/tD, 'all')` calls -- the narrow, un-expanded
+`SessionOfInterest` (from `tD`) that `LoadPopulationData5Key.m` actually
+requires, and a separate min:max range-expanded `CellOfInterest` (from
+`cD`) that real MATLAB computes but never reads again. The port
+initially applied the range-expansion meant for the unused
+`CellOfInterest` to `session_of_interest` instead, silently admitting
+every session between an animal's first and last tagged session rather
+than only the sessions actually named in the batch spreadsheet -- this
+inflated `aPD` from the real 780/375 (pre/post-filter) rows to
+1067/587. Fixed by using `get_datanames(tD, "all")`'s session list
+directly, no range-expansion. A follow-up round also matched this
+script's rendered group colors to real MATLAB: `pop_DARamping_rev1.m`
+sets a script-global `gP.cmap = gP.cs.autumn` (a red/orange/amber-toned
+palette, confirmed via the MATLAB MCP tool by reading the live
+workspace's `gP.cs.autumn` cell array) before every population-plotting
+call in scope, which `get_cmap.m` picks up implicitly -- this port had
+no equivalent mechanism and was silently falling back to
+`colors.get_cmap`'s plain default palette. Fixed by adding an explicit
+`cmap` kwarg to `plot_mpsths`/`plot_mpsths_table` (see
+`libtimeseries/population.py`'s module-map entry above for
+`resolve_cmap`'s dispatch rules) and passing `AUTUMN_CMAP` (the captured
+`gP.cs.autumn` values) at all 5 real call sites in this script. **File organization rule**: a new file
+corresponding 1:1 to a real `.m` file goes in that file's natural
+mirrored location (`libkm`-tree files into the package structure below,
+`km_internal\protocol_specific\...` files into `protocol_specific/...`);
+anything with no such correspondence goes in a new `protocol_general/`
+directory instead (not needed yet).
 
 If you need MATLAB behavior for something not listed below, read the
 corresponding `.m` file in `Z:\km_lab\libkm` rather than guessing -- this
@@ -132,7 +164,20 @@ Dependencies: numpy, scipy, matplotlib, scikit-learn (PCA), pytest.
   (battery-of-PSTHs plotter, one column per data tag, one row per psth
   dict -- see its own docstring for the MATLAB `setpanel`/`gnp`
   auto-pagination it replicates and the real return-value quirk it
-  preserves rather than "fixes"). MATLAB's `cPSTH` (struct-of-named-psths)
+  preserves rather than "fixes"). `plot_mpsths`/`plot_mpsths_table` both
+  take an optional `cmap` kwarg, threaded down to `colors.resolve_cmap`
+  -- the explicit-parameter equivalent of a real caller's script-global
+  `gP.cmap` override (`libutil/get_cmap.m` reads `global gP` directly;
+  real DARamping-family scripts routinely set `gP.cmap = gP.cs.autumn`
+  or similar right before a population-plotting call, which every
+  downstream `get_cmap(n)` picks up implicitly). Pass a `dict[int,
+  array-like]` (MATLAB's cell-indexed-by-n_color case), a fixed `[n,3]`
+  array, or a callable (MATLAB's function-handle case, e.g. `@hsv`) to
+  match MATLAB's rendered colors instead of `colors.get_cmap`'s plain
+  default palette -- see `resolve_cmap`'s own docstring for the exact
+  dispatch/fallback rules (mirrored from `get_cmap.m` line-by-line) and
+  `protocol_specific/DARamping/pop_DARamping_rev1.py`'s `AUTUMN_CMAP`
+  for a real, MATLAB-workspace-confirmed example. MATLAB's `cPSTH` (struct-of-named-psths)
   is a plain `dict[str, Psth]` here, same representation `psth_io.py`'s
   loaders already return. See "Scope" below for what's deliberately not
   ported out of this category, and `tests/test_population.py`/`demo/` for

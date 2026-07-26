@@ -10,7 +10,7 @@ import warnings
 import numpy as np
 
 from .avggrp import Psth, compute_avggrp
-from .colors import get_cmap, get_parula_cmap
+from .colors import get_cmap, get_parula_cmap, resolve_cmap
 from .grouping import grp2coloridx
 from .plot_timecourse import get_plot_range, image_continuous_array, mark_group_on_plot, plot_events_on_psth, plot_psma
 
@@ -533,6 +533,7 @@ def plot_mpsths(
     check_ginfo: bool = True,
     per_subject: int | None = None,
     grp_xlim=None,
+    cmap=None,
 ):
     """Port of libtimeseries/plot_mpsths.m. Statistical testing
     (test_diff/test_timediff/btw_grp_test='paired'/x_base, which MATLAB's
@@ -553,6 +554,12 @@ def plot_mpsths(
     grp_xlim(iG,2)` comparison is false for a NaN bound, same IEEE754
     semantics as NumPy) -- used to split one multi-group psth's groups
     across several separately-drawn axes, not as an "unlimited" sentinel.
+
+    `cmap` is the explicit-parameter equivalent of MATLAB's script-global
+    `gP.cmap` override (see `colors.resolve_cmap`) -- pass it when a real
+    caller sets `gP.cmap` before calling `plot_mpsths`/`plot_mpsths_table`
+    (common across the DARamping script family, e.g. `gP.cmap =
+    gP.cs.autumn`), so the rendered group colors match MATLAB's.
     """
     import matplotlib.pyplot as plt
 
@@ -590,7 +597,7 @@ def plot_mpsths(
     else:
         ax.set_title(f"n={n_psth}/nHo={n_homogenized}/nTot={n_tot_psths} (nS={n_subject},nG={n_grp})")
 
-    line_color = get_cmap(n_grp)
+    line_color = resolve_cmap(n_grp, cmap)
 
     if plot_type == "line" and individual_psths:
         tmp_header = event_header if event_header else None
@@ -950,6 +957,7 @@ def plot_mpsths_table(
     uk_filter=None,
     base_sub_win=None,
     v_col=None,
+    cmap=None,
 ):
     """Port of plot_mpsths_table.m: a battery of average PSTHs, one column
     per data tag (`data_tags`), one row per psth dict in `cpsths` (e.g.
@@ -986,6 +994,10 @@ def plot_mpsths_table(
     Returns (figs, axes, avg_psths, psths): `figs` is the list of page
     figures, `axes` is a `[n_plots, n_tag]` object array, `avg_psths`/
     `psths` are `[n_plots]` lists (last tag only, per the quirk above).
+
+    `cmap` is passed straight through to each inner `plot_mpsths` call --
+    see its docstring (the explicit-parameter equivalent of a real
+    caller's script-global `gP.cmap`, e.g. `gP.cmap = gP.cs.autumn`).
     """
     import matplotlib.pyplot as plt
 
@@ -1057,6 +1069,7 @@ def plot_mpsths_table(
                     check_ginfo=check_ginfo,
                     homogenize=homogenize,
                     subsample_x=subsample_x,
+                    cmap=cmap,
                 )
                 avg_psths[i_p] = avg_psth
                 psths_out[i_p] = psths
