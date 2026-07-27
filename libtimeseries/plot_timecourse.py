@@ -417,11 +417,27 @@ def plot_psma(
     legend_gnum: bool = False,
     subsample_x: int = 1,
     set_lim: int = 1,
+    mark_diff: bool = True,
+    y_sigmark: float | None = None,
+    marker_size: float = 2.5,
+    sig_crit: float = 0.05,
 ):
     """Port of libtimeseries/plot_psma.m: mean +/- SEM per group.
 
-    Statistical significance marking (pDiff/pBaseDiff/p2 sig-squares and
-    p-value text) is intentionally not ported -- see CLAUDE.md.
+    `mark_diff` (real MATLAB default: on) draws pDiff/pBaseDiff
+    significance markers -- gray filled squares along the bottom of the
+    axes for timepoints where `psth.pDiff < sig_crit` (between-group
+    difference), and per-group colored filled squares staggered just
+    above that for timepoints where `psth.pBaseDiff[i_g] < sig_crit`
+    (difference from baseline). Both are all-NaN unless the `psth` was
+    built with `compute_avggrp(..., test_diff=True)` -- `any(~isnan(...))`
+    is False in that case, so this is a silent no-op, matching real
+    MATLAB's own `if mark_diff && any(~isnan(psth.pDiff))` guard.
+
+    `p2`-based text annotation ("P_time=...") is NOT ported -- `psth.p2`
+    is always `None`/NaN in this port (`test_timediff`/3-way `anovan` is
+    out of scope, see `compute_avggrp`'s docstring), so real MATLAB's own
+    `any(~isnan(psth.p2))` guard would never fire here either.
     """
     import matplotlib.pyplot as plt
 
@@ -476,6 +492,22 @@ def plot_psma(
             cur_yl = ax.get_ylim()
             yl = (min(yl[0], cur_yl[0]), max(yl[1], cur_yl[1]))
         ax.set_ylim(yl)
+
+    # mark test difference between groups / vs. baseline
+    yl = ax.get_ylim()
+    y_mark = yl[0] if y_sigmark is None else y_sigmark
+    if mark_diff and psth.pDiff is not None and np.any(~np.isnan(psth.pDiff)):
+        sig_x = x[psth.pDiff < sig_crit]
+        if sig_x.size:
+            ax.plot(sig_x, np.full(sig_x.size, y_mark), "s", color=(0.5, 0.5, 0.5),
+                     markersize=marker_size, markerfacecolor=(0.5, 0.5, 0.5))
+    if mark_diff and psth.pBaseDiff is not None and np.any(~np.isnan(psth.pBaseDiff)):
+        for i_g in range(n_color):
+            sig_x = x[psth.pBaseDiff[i_g] < sig_crit]
+            if sig_x.size:
+                y_g = y_mark + (i_g + 1) * (yl[1] - yl[0]) * 0.03
+                ax.plot(sig_x, np.full(sig_x.size, y_g), "s", color=cmap[i_g],
+                         markersize=marker_size, markerfacecolor=cmap[i_g])
 
     # plot_timecourse.m's orchestrator draws this via draw_refs(0, 0, NaN,
     # ax_psth) -- x_ref=0 (vline, below) but y_ref=NaN, which draw_refs.m's
@@ -550,12 +582,24 @@ def plot_timecourse(
     distance_edge=None,
     ax_raster=None,
     ax_psth=None,
+    test_diff: bool = False,
+    test_type: str = "nonpar",
+    btw_grp_test: str = "unpaired",
+    x_base=(-1.0, 0.0),
+    mark_diff: bool = True,
 ):
     """Port of libtimeseries/plot_timecourse.m (non-MD single-channel raster+PSTH).
 
-    Not ported (see CLAUDE.md): statistical overlay (test_diff/roc),
-    table-based grp, 'stream_2D'/'stream_lineplot' plotting,
-    psth_type='hist', the 'lick' raster overlay, FDR, use_this_psth reuse.
+    `test_diff`/`test_type`/`btw_grp_test`/`x_base` are forwarded to
+    `compute_avggrp` (now ported, see its own docstring for exactly what
+    that covers -- signrank/ranksum/kruskalwallis/friedman nonpar,
+    ttest/ttest2/anova1 par); `mark_diff` controls whether `plot_psma`
+    draws the resulting pDiff/pBaseDiff significance markers.
+
+    Still not ported (see CLAUDE.md): `roc`/auROC, `test_timediff`/3-way
+    `anovan`, FDR correction, table-based `grp`, `'stream_2D'`/
+    `'stream_lineplot'` plotting, `psth_type='hist'`, the `'lick'` raster
+    overlay, `use_this_psth` reuse.
     """
     import matplotlib.pyplot as plt
 
@@ -590,7 +634,10 @@ def plot_timecourse(
         distance_edge=distance_edge,
     )
 
-    psth = compute_avggrp(x, rate_rsp, grp, grp_lim=grp_lim, valid_x_crit=valid_x_crit, resample_bin=resample_bin)
+    psth = compute_avggrp(
+        x, rate_rsp, grp, grp_lim=grp_lim, valid_x_crit=valid_x_crit, resample_bin=resample_bin,
+        test_diff=test_diff, test_type=test_type, btw_grp_test=btw_grp_test, x_base=x_base,
+    )
     psth.array_rsp = array_rsp
     if isinstance(data_type, str) and data_type == "timestamp":
         psth.win_len = win_len
@@ -641,7 +688,10 @@ def plot_timecourse(
 
         mark_group_on_plot(ax_raster, psth.grpid[idx_trials], cmap, psth.n_color)
 
-        plot_psma(psth, eb_type=errbar_type, cmap=cmap, ax=ax_psth, event=event, event_header=event_header, trigger=trigger)
+        plot_psma(
+            psth, eb_type=errbar_type, cmap=cmap, ax=ax_psth, event=event, event_header=event_header,
+            trigger=trigger, mark_diff=mark_diff,
+        )
 
         if event is not None and event_header is not None:
             plot_events_on_psth(ax_psth, event, trigger, psth.grpid, event_header)

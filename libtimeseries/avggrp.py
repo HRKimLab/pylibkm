@@ -141,6 +141,132 @@ def compute_avggrp_tnc(
     )
 
 
+def _resample_start_idx(x: np.ndarray) -> int:
+    """Shared by compute_avggrp.m's test_diff loop bounds and its own
+    later psth-resampling step -- both use this exact formula on the
+    same x, so it's computed once here and reused for both."""
+    return int(np.argmin(np.abs(x[:10] * 1000 - np.round(x[:10] * 100) * 10)))
+
+
+def _compute_test_diff(
+    x: np.ndarray,
+    rate_rsp: np.ndarray,
+    grpid: np.ndarray,
+    n_color: int,
+    *,
+    test_type: str,
+    btw_grp_test: str,
+    x_base,
+    base_rsp,
+    test_bin,
+    resample_start_idx: int,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Port of compute_avggrp.m's test_diff branch (lines ~121-270, minus
+    the FDR correction -- see compute_avggrp's own docstring). Computes
+    (pDiff [nTime], pBaseDiff [nColor, nTime]) at ~0.1s intervals (or
+    every `test_bin`-th sample if given), matching real MATLAB's
+    resample_start_idx:nSkip:nTime loop bounds exactly -- everything
+    outside that stride stays NaN, same as real MATLAB.
+    """
+    from libpopulation.stats import anova1, friedman_test, kruskalwallis, ranksum, signrank, ttest2, ttest_1samp, ttest_paired
+
+    n_time = x.size
+    p_diff = np.full(n_time, np.nan)
+    p_base_diff = np.full((n_color, n_time), np.nan)
+
+    if not np.any(~np.isnan(rate_rsp)):
+        return p_diff, p_base_diff
+
+    n_skip = test_bin if test_bin is not None else max(1, round(0.1 / (x[1] - x[0])))
+    time_idx = range(resample_start_idx, n_time, n_skip)
+
+    x_base_arr = np.atleast_1d(np.asarray(x_base, dtype=float))
+
+    def _base_for_group(grp_mask, i_c):
+        if base_rsp is not None:
+            return np.asarray(base_rsp, dtype=float)[grp_mask]
+        if x_base_arr.size == 1:
+            return rate_rsp[grp_mask][:, x == x_base_arr[0]].ravel()
+        lo, hi = x_base_arr
+        b_win = (x >= lo) & (x < hi)
+        with np.errstate(invalid="ignore"):
+            return np.nanmean(rate_rsp[grp_mask][:, b_win], axis=1)
+
+    # difference relative to baseline, per group
+    for i_g in range(1, n_color + 1):
+        grp_mask = grpid == i_g
+        for i_c in time_idx:
+            base_rsp_g = _base_for_group(grp_mask, i_c)
+            diff_vals = rate_rsp[grp_mask, i_c] - base_rsp_g
+            diff_vals = diff_vals[~np.isnan(diff_vals)]
+            if diff_vals.size == 0:
+                continue
+            if test_type == "nonpar":
+                p_base_diff[i_g - 1, i_c] = signrank(diff_vals)
+            elif test_type == "par":
+                p_base_diff[i_g - 1, i_c] = ttest_1samp(diff_vals)
+            else:
+                raise ValueError(f"Unknown test_type: {test_type}")
+
+    # difference between groups
+    def _grp_vals(g, i_c):
+        v = rate_rsp[grpid == g, i_c]
+        return v[~np.isnan(v)]
+
+    if btw_grp_test == "unpaired":
+        if test_type == "nonpar":
+            if n_color == 2:
+                for i_c in time_idx:
+                    g1, g2 = _grp_vals(1, i_c), _grp_vals(2, i_c)
+                    if g1.size > 0 and g2.size > 0:
+                        p_diff[i_c] = ranksum(g1, g2)
+            elif n_color > 2:
+                for i_c in time_idx:
+                    p_diff[i_c] = kruskalwallis(*(rate_rsp[grpid == g, i_c] for g in range(1, n_color + 1)))
+        elif test_type == "par":
+            if n_color == 2:
+                for i_c in time_idx:
+                    g1, g2 = _grp_vals(1, i_c), _grp_vals(2, i_c)
+                    if g1.size > 0 and g2.size > 0:
+                        p_diff[i_c] = ttest2(g1, g2)
+            elif n_color > 2:
+                for i_c in time_idx:
+                    p_diff[i_c] = anova1(*(rate_rsp[grpid == g, i_c] for g in range(1, n_color + 1)))
+        else:
+            raise ValueError(f"Unknown test_type: {test_type}")
+    elif btw_grp_test == "paired":
+        if test_type == "nonpar":
+            if n_color == 2:
+                assert np.count_nonzero(grpid == 1) == np.count_nonzero(grpid == 2), "# of groups should match in paired test"
+                for i_c in time_idx:
+                    g1, g2 = _grp_vals(1, i_c), _grp_vals(2, i_c)
+                    if g1.size > 0 and g2.size > 0:
+                        p_diff[i_c] = signrank(g1, g2)
+            elif n_color > 2:
+                for i_c in time_idx:
+                    rate_paired = np.stack([rate_rsp[grpid == g, i_c] for g in range(1, n_color + 1)], axis=1)
+                    p_diff[i_c] = np.nan if np.any(np.isnan(rate_paired)) else friedman_test(rate_paired)
+        elif test_type == "par":
+            if n_color == 2:
+                assert np.count_nonzero(grpid == 1) == np.count_nonzero(grpid == 2), "# of groups should match in paired test"
+                for i_c in time_idx:
+                    g1, g2 = _grp_vals(1, i_c), _grp_vals(2, i_c)
+                    if g1.size > 0 and g2.size > 0:
+                        p_diff[i_c] = ttest_paired(g1, g2)
+            elif n_color > 2:
+                raise NotImplementedError(
+                    "compute_avggrp: btw_grp_test='paired', test_type='par', >2 groups needs anova_rm -- "
+                    "not ported (real MATLAB's own comment flags it as 'not tested thoroughly' and it's "
+                    "outside this round's scope, see CLAUDE.md)"
+                )
+        else:
+            raise ValueError(f"Unknown test_type: {test_type}")
+    else:
+        raise ValueError(f"Unknown between-group test type: {btw_grp_test}")
+
+    return p_diff, p_base_diff
+
+
 @dataclass
 class Psth:
     """Port of the psth struct produced by compute_avggrp.m (non-MD,
@@ -149,11 +275,11 @@ class Psth:
     mean/sem/std/numel have shape [nGroup, nTime].
     rate_rsp (trial-to-trial, time-resampled) has shape [nTrial, nTime].
 
-    Statistical-testing fields are intentionally not computed in this port
-    (test_diff/pDiff/pBaseDiff, the paired friedman/anova_rm branch,
-    3-way anovan/test_timediff, auROC, and Benjamini-Hochberg FDR
-    correction -- see CLAUDE.md "Scope: what's intentionally not ported")
-    and are left as None.
+    test_diff/pDiff/pBaseDiff (nonpar: signrank/ranksum/kruskalwallis/
+    friedman; par: ttest/ttest2/anova1) are now computed -- see
+    compute_avggrp's own docstring for the still-excluded pieces
+    (anova_rm, 3-way anovan/test_timediff, auROC, Benjamini-Hochberg FDR
+    correction).
     """
 
     x: np.ndarray
@@ -197,11 +323,32 @@ def compute_avggrp(
     valid_x_crit: float = 0.5,
     resample_bin: int = 10,
     estimator="mean",
+    test_diff: bool = False,
+    test_type: str = "nonpar",
+    btw_grp_test: str = "unpaired",
+    x_base=(-1.0, 0.0),
+    base_rsp=None,
+    test_bin=None,
+    test_timediff: bool = False,
+    roc=False,
+    roc_base_grpid=None,
+    FDR=None,
 ) -> Psth:
-    """Port of libtimeseries/compute_avggrp.m -- non-statistical-testing
-    fields only. test_diff/pDiff/pBaseDiff/roc/FDR (signrank, ranksum,
-    kruskalwallis, ttest/ttest2, anova1, friedman/anova_rm, anovan, auROC,
-    fdr_bh) are NOT ported -- see the Psth docstring and CLAUDE.md.
+    """Port of libtimeseries/compute_avggrp.m.
+
+    test_diff (nonpar: signrank/ranksum/kruskalwallis/friedman; par:
+    ttest/ttest2/anova1) is now ported -- see `_compute_test_diff` for
+    the exact per-branch dispatch, matching real MATLAB's
+    resample_start_idx:nSkip:nTime sparse-testing stride (only every
+    ~0.1s by default, not every timepoint). `btw_grp_test='paired'` with
+    `test_type='par'` and >2 groups (needs `anova_rm`) raises
+    `NotImplementedError` -- real MATLAB's own comment flags that branch
+    as "not tested thoroughly" and it's outside this round's scope.
+
+    Still NOT ported (raise `NotImplementedError`/`ValueError` if
+    requested): `test_timediff` (3-way `anovan`, `p2` stays `NaN`),
+    `roc` (`auROC`), and `FDR` (Benjamini-Hochberg `fdr_bh` correction on
+    `pDiff`/`pBaseDiff`) -- see CLAUDE.md.
 
     x : array [nTime] (seconds)
     rate_rsp : array [nTrial, nTime]
@@ -212,6 +359,13 @@ def compute_avggrp(
         prctile(...,estimator,1) branch -- a central-tendency choice, not a
         statistical test)
     """
+    if test_timediff:
+        raise NotImplementedError("compute_avggrp: test_timediff (3-way anovan) is not ported -- see CLAUDE.md")
+    if roc:
+        raise NotImplementedError("compute_avggrp: roc (auROC) is not ported -- see CLAUDE.md")
+    if FDR is not None:
+        raise NotImplementedError("compute_avggrp: FDR (Benjamini-Hochberg fdr_bh correction) is not ported -- see CLAUDE.md")
+
     x = np.asarray(x, dtype=float).ravel()
     rate_rsp = np.asarray(rate_rsp, dtype=float)
     n_trial, n_time = rate_rsp.shape
@@ -267,14 +421,33 @@ def compute_avggrp(
 
     n_grp = ginfo.gnumel
 
+    # test_diff runs on the full-resolution rate_rsp/x, BEFORE the
+    # resample_bin-based downsampling below -- matching real MATLAB's own
+    # ordering exactly. pDiff/pBaseDiff then get swept up in that same
+    # downsampling step afterward (they're "same size as x" fields, same
+    # as mean/sem/std/numel), which is why they end up sparser than the
+    # already-sparse ~0.1s test stride: only points that survive both the
+    # nSkip test-stride AND the resample_bin output-stride keep a value.
+    p_diff = np.full(n_time, np.nan)
+    p_base_diff = np.full((ginfo.n_color, n_time), np.nan)
+    if test_diff:
+        p_diff, p_base_diff = _compute_test_diff(
+            x, rate_rsp, grpid, ginfo.n_color,
+            test_type=test_type, btw_grp_test=btw_grp_test, x_base=x_base,
+            base_rsp=base_rsp, test_bin=test_bin,
+            resample_start_idx=_resample_start_idx(x),
+        )
+
     x_interval = 1000.0 / resample_bin
     if resample_bin > 1 and n_time > 1 and (x[1] - x[0]) < 0.002:
-        resample_start_idx = int(np.argmin(np.abs(x[:10] * 1000 - np.round(x[:10] * 100) * 10)))
+        resample_start_idx = _resample_start_idx(x)
         mean_rsp = mean_rsp[:, resample_start_idx::resample_bin]
         sem_rsp = sem_rsp[:, resample_start_idx::resample_bin]
         std_rsp = std_rsp[:, resample_start_idx::resample_bin]
         numel_rsp = numel_rsp[:, resample_start_idx::resample_bin]
         rate_rsp = rate_rsp[:, resample_start_idx::resample_bin]
+        p_diff = p_diff[resample_start_idx::resample_bin]
+        p_base_diff = p_base_diff[:, resample_start_idx::resample_bin]
         x = x[resample_start_idx::resample_bin]
 
     x = np.round(x * x_interval) / x_interval
@@ -295,4 +468,6 @@ def compute_avggrp(
         n_color=ginfo.n_color,
         idx_sorted_by_num=idx_sorted_by_num,
         resample_bin=resample_bin,
+        pDiff=p_diff,
+        pBaseDiff=p_base_diff,
     )

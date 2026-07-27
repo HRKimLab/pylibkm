@@ -334,7 +334,7 @@ design decisions.
   `plot_timecourse.py:plot_psma` already uses for SEM shading),
   `plot_xygrp`, `plot_xmygrp`, `plot_xyerr`, `plot_xmyerr`.
 - See `tests/test_population_plots.py`/`demo/demo_population_functions.py`/
-  `demo/demo_bigtable.py`'s `main_plotting_cells` for validation.
+  `demo/demo_population_analysis_framework.py`'s `main_plotting_cells` for validation.
 
 ## Data conventions (read before writing new code against this)
 
@@ -355,18 +355,33 @@ design decisions.
 - `data_type='timestamp'` -- not implemented in `compute_rateMD.m` for the MD version; not implemented here either.
 - Statistical testing (`test_diff`, `pDiff`/`pBaseDiff`, ROC) from `compute_avggrpTNC.m` -- skipped per explicit scoping decision. `PsthMD.pDiff`/`pBaseDiff`/`roc` are always `None`.
 - `plot3_TCN.m`'s animation/UI callbacks (travel button, video export) -- GUI-only, not portable; only the static trajectory plot is ported.
-- Statistical testing in `compute_avggrp.m` (the non-MD sibling of `compute_avggrpTNC.m`) --
-  `test_diff`/`pDiff`/`pBaseDiff` (`signrank`, `ranksum`, `kruskalwallis`, `ttest`/`ttest2`, `anova1`,
-  the paired `friedman`/`anova_rm` branch), 3-way ANOVA (`test_timediff`/`anovan`), `auROC`, and
-  Benjamini-Hochberg FDR correction (`fdr_bh`) -- skipped per the same explicit scoping decision as
-  `compute_avggrpTNC.m`. `libtimeseries/avggrp.py`'s `Psth.pDiff`/`pBaseDiff`/`roc`/`p2` are always `None`.
+- **`compute_avggrp.m`'s (the non-MD sibling of `compute_avggrpTNC.m`) `test_diff`/`pDiff`/`pBaseDiff`
+  is now ported** -- `signrank`/`ranksum`/`kruskalwallis` (nonpar) and `ttest`/`ttest2`/`anova1` (par),
+  both `btw_grp_test='unpaired'`/`'paired'`, matching real MATLAB's exact
+  `resample_start_idx:nSkip:nTime` sparse-testing stride (only every ~0.1s by default, not every
+  timepoint) -- see `avggrp.py`'s `_compute_test_diff`/`compute_avggrp` docstrings for the precise
+  per-branch dispatch. `signrank`/`ranksum`/`friedman_test` already existed in
+  `libpopulation/stats.py` (ported for `test_same_dist.m`/`plot_barpair.m`) and are reused directly;
+  `kruskalwallis`/`ttest_1samp`/`ttest_paired`/`ttest2`/`anova1` are new thin wrappers added there,
+  same "shared MATLAB-parity statistical primitives" home. `plot_timecourse.py`'s `plot_psma` now
+  draws the resulting significance markers too (`mark_diff=True` by default, matching real MATLAB) --
+  gray filled squares for `pDiff<0.05` (between-group), per-group colored staggered squares for
+  `pBaseDiff[i_g]<0.05` (vs. baseline). `plot_timecourse()`'s own `test_diff`/`test_type`/
+  `btw_grp_test`/`x_base`/`mark_diff` kwargs forward through to both.
+  **Still NOT ported** (raise `NotImplementedError` if requested, same as `test_same_dist.m`'s
+  parametric-path precedent): `btw_grp_test='paired'` + `test_type='par'` + >2 groups (needs
+  `anova_rm` -- real MATLAB's own comment flags it as "not tested thoroughly," and it's a small,
+  narrow branch not worth the Statistics-Toolbox-parity effort yet), `test_timediff` (3-way `anovan`,
+  `p2` stays `NaN` so `plot_psma`'s p-value-text branch never fires either), `roc` (`auROC`), and
+  Benjamini-Hochberg FDR correction (`fdr_bh`). **Not yet validated against a real MATLAB fixture** --
+  covered only by `tests/test_avggrp_test_diff.py`'s synthetic-data structural/known-ground-truth
+  tests (a real injected group difference is detected; identical groups mostly aren't) -- the planned
+  real-MATLAB comparison round was interrupted mid-session by the MATLAB MCP engine becoming
+  unresponsive (an external tool outage, not a code issue) and hasn't been completed yet. Treat this
+  specific feature as unverified until that validation happens.
 - `plot_timecourse.m`'s raster+PSTH plotting **is now ported** (`plot_timecourse.py`,
-  covering `data_type` in `{'timestamp', 'stream', numeric-covariate}`), but with the
-  following intentionally not carried over:
-  - Statistical significance overlay in `plot_psma.m` (sig-mark squares for
-    `pDiff`/`pBaseDiff`, p-value text from `p2`) -- consistent with `compute_avggrp`
-    never computing those fields. `test_diff=1` calls still run and plot identically,
-    just without the markers.
+  covering `data_type` in `{'timestamp', 'stream', numeric-covariate}`), including the
+  significance overlay above. Still not carried over:
   - `grp` as a MATLAB `table`/`ginfo` object -- only plain vectors, boolean vectors,
     and 2D arrays (secondary sort columns) are supported. A table-grouped call is
     functionally identical to the equivalent vector-grouped call (the table only adds
@@ -1489,7 +1504,7 @@ both came directly out of chasing real numeric mismatches against these
 fixtures -- this is what the parity-testing discipline is for. Plotting
 itself (colors, legends, exact star/marker placement) is validated
 visually via `demo/demo_population_functions.py` and
-`demo/demo_bigtable.py`'s `main_plotting_cells`, same split as
+`demo/demo_population_analysis_framework.py`'s `main_plotting_cells`, same split as
 `plot_timecourse.py`'s tests.
 
 The same file's `ref3`-fixture tests (`ref_timecourse_barpair_output.mat`)
@@ -1563,7 +1578,28 @@ MCP if `sample_session.mat` ever changes). Run it with
 functions have no numeric output to assert against, per the note above) --
 to regenerate the `matlab_*.png` reference images, re-run the same ~14
 `plot_timecourse` calls via `mcp__matlab__evaluate_matlab_code` against
-`Z:\km_lab\libkm`, saving each figure with `exportgraphics`.
+`Z:\km_lab\libkm`, saving each figure with `exportgraphics`. Cases 04
+("Sorted by exp. condition (speed)") and 14 ("f(dist)") now pass
+`test_diff=True`, matching real MATLAB's own `'test_diff', 1` on these
+exact two calls (previously silently dropped since `compute_avggrp`
+didn't support it yet -- see the `test_diff`/`pDiff`/`pBaseDiff` Scope
+entry above) -- both now render real significance markers along the
+bottom of the PSTH panel. Re-validated against a fresh live MATLAB
+capture (`mcp__matlab__evaluate_matlab_code` against
+`Z:\km_lab\libkm\libtimeseries`, same exact two real calls at
+`demo_timecourse_data_analysis.m` lines 114/263-264, both with
+`'test_diff', 1`) -- `matlab_04_stream_grp_sorted.png`/
+`matlab_14_numeric_covariate.png` were regenerated from that capture and
+now show the same gray-between-group/colored-vs-baseline marker pattern
+as the Python side (case 14's markers are sparser than case 04's, as
+expected given the coarser distance-binned x grid feeding the same
+sparse-testing stride). The very first attempt at this reused an old
+cached `matlab_04`/`matlab_14` pair that predated the `test_diff` port
+entirely (captured without `'test_diff', 1` to match what Python could
+do at the time) -- pairing it with the new Python markers would have
+looked like a validated match but wasn't; caught by directly viewing
+both images side by side before publishing, not by trusting the
+filename/title alone.
 
 `main_part2()` in the same script ports Part 2 (`plot_mpsths`/
 `plot_mpsth_xneuron`) against the real `GCaMP_TrialOn.mat` (8 psths,
@@ -1579,9 +1615,9 @@ ignores any figure handle created beforehand -- capture the real one via
 `ancestor(ax(1), 'figure')` on its second return value, don't assume `gcf`
 right after the call is it.
 
-`demo/demo_bigtable.py` ports `libbigtable`'s own
+`demo/demo_population_analysis_framework.py` ports `libbigtable`'s own
 `demo_population_analysis_framework.m` (`Z:\km_lab\libkm\demo\`, run
-`python demo/demo_bigtable.py`): `main_load_population_data` (the
+`python demo/demo_population_analysis_framework.py`): `main_load_population_data` (the
 `load_population_data` load step against the real 10-mouse dataset there),
 `main_plotting_cells` (that MATLAB demo's "task parameters and
 behaviors"/"neural responses" `plot_bargrp`/`plot_scatter`/`plotsqscatter`/
@@ -1593,7 +1629,7 @@ parity for these exact calls is in `tests/test_population_plots.py`'s
 
 `demo/demo_population_functions.py` ports `libpopulation/demo_population_analysis_functions.m`
 (synthetic data), covering the rest of the Group A/B functions not
-exercised by `demo_bigtable.py`'s real-`aPD` cells (histograms, paired
+exercised by `demo_population_analysis_framework.py`'s real-`aPD` cells (histograms, paired
 bar plots, xy/line plots). Loads the exact same seeded (`rng(0)`) input
 arrays `tests/test_population_plots.py` validates against, from
 `tests/fixtures/ref_population_synthetic_input.mat`, so the Python and

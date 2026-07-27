@@ -127,10 +127,15 @@ def main():
     res.axes[1].set_ylabel("Running speed (cm/s)")
     savefig(res.axes[0].figure, "03_stream_fixed")
 
-    # -- 04: stream, grp-sorted, variable window --
-    res = plot_timecourse("stream", da_sensor, vstim_on, -2000, reward + 3000, expcond)
+    # -- 04: stream, grp-sorted, variable window, test_diff --
+    # real MATLAB's own comment: gray squares = significantly different
+    # between groups (pDiff), colored squares = significantly different
+    # from baseline (pBaseDiff) -- see compute_avggrp.m's test_diff
+    # (now ported, see CLAUDE.md) and plot_psma.m's sig-mark overlay.
+    res = plot_timecourse("stream", da_sensor, vstim_on, -2000, reward + 3000, expcond, test_diff=True)
     res.axes[0].set_title("Sorted by exp. condition (speed)")
     res.axes[1].set_ylabel("Response (z-score)")
+    res.axes[1].set_title("test stats")
     savefig(res.axes[0].figure, "04_stream_grp_sorted")
     psth_for_quant = res.psth  # reused below (case 13)
 
@@ -243,8 +248,8 @@ def main():
     ax.set_ylabel("DA (zscore)")
     savefig(fig, "13d_barpair_grp_allpairs")
 
-    # -- 14: numeric data_type (position covariate) --
-    res = plot_timecourse(position, da_sensor, vstim_on, -2000, reward + 3000, expcond)
+    # -- 14: numeric data_type (position covariate), test_diff --
+    res = plot_timecourse(position, da_sensor, vstim_on, -2000, reward + 3000, expcond, test_diff=True)
     res.axes[0].set_title("f(dist)")
     savefig(res.axes[0].figure, "14_numeric_covariate")
 

@@ -1,8 +1,19 @@
 # Nonparametric statistics core used by libpopulation's plotting functions
 # -- test_same_dist.m (nonparametric path only), corrN.m, GenRegLineData.m,
 # and a closed-form equivalent of the external regress_perp.m. See
-# CLAUDE.md for the parametric-path scope decision and the
-# closed-form-vs-lsqnonlin deviation for orthogonal regression.
+# CLAUDE.md for the parametric-path scope decision (test_same_dist.m's
+# own test_type='par' remains unported) and the closed-form-vs-lsqnonlin
+# deviation for orthogonal regression.
+#
+# Also carries kruskalwallis/ttest_1samp/ttest_paired/ttest2/anova1 --
+# real, MATLAB-function-name-matched wrappers for libtimeseries/
+# compute_avggrp.m's test_diff dispatch (its own nonpar/par x
+# unpaired/paired branches), not test_same_dist.m's -- same
+# "libtimeseries depends on libpopulation for shared MATLAB-parity
+# statistical primitives" precedent already established for
+# signrank/ranksum/friedman_test (all real MATLAB Statistics Toolbox
+# functions, not libpopulation-specific logic, just homed here since
+# that's where the first ports of this kind landed).
 from __future__ import annotations
 
 import warnings
@@ -46,6 +57,67 @@ def ranksum(x, y) -> float:
         return np.nan
     method = "exact" if min(x.size, y.size) <= 9 else "asymptotic"
     return float(sp_stats.mannwhitneyu(x, y, alternative="two-sided", method=method).pvalue)
+
+
+def kruskalwallis(*groups) -> float:
+    """MATLAB kruskalwallis-compatible p-value (Kruskal-Wallis H-test,
+    the unpaired/nonparametric >2-group case). No exact-vs-approximate
+    threshold quirk to match (unlike signrank/ranksum) -- a direct
+    scipy.stats.kruskal wrap, NaN-dropped per group."""
+    clean = [np.asarray(g, dtype=float) for g in groups]
+    clean = [g[~np.isnan(g)] for g in clean]
+    clean = [g for g in clean if g.size]
+    if len(clean) < 2:
+        return np.nan
+    return float(sp_stats.kruskal(*clean).pvalue)
+
+
+def ttest_1samp(x, mu: float = 0.0) -> float:
+    """MATLAB ttest(x)-compatible one-sample p-value (H0: mean(x)==mu) --
+    compute_avggrp.m's own pBaseDiff use is against paired differences,
+    i.e. mu=0 (testing whether the difference from baseline is 0)."""
+    x = np.asarray(x, dtype=float)
+    x = x[~np.isnan(x)]
+    if x.size < 2:
+        return np.nan
+    return float(sp_stats.ttest_1samp(x, mu).pvalue)
+
+
+def ttest_paired(x, y) -> float:
+    """MATLAB ttest(x,y)-compatible paired-samples p-value (H0:
+    mean(x-y)==0) -- MATLAB's 2-argument ttest is a paired test, a
+    different function from ttest2 (independent samples, below)."""
+    x = np.asarray(x, dtype=float)
+    y = np.asarray(y, dtype=float)
+    valid = ~np.isnan(x) & ~np.isnan(y)
+    x, y = x[valid], y[valid]
+    if x.size < 2:
+        return np.nan
+    return float(sp_stats.ttest_rel(x, y).pvalue)
+
+
+def ttest2(x, y) -> float:
+    """MATLAB ttest2-compatible two-sample (unpaired, unequal-variance
+    not assumed -- MATLAB's default 'Vartype','equal') p-value."""
+    x = np.asarray(x, dtype=float)
+    y = np.asarray(y, dtype=float)
+    x = x[~np.isnan(x)]
+    y = y[~np.isnan(y)]
+    if x.size < 2 or y.size < 2:
+        return np.nan
+    return float(sp_stats.ttest_ind(x, y).pvalue)
+
+
+def anova1(*groups) -> float:
+    """MATLAB anova1-compatible one-way ANOVA p-value (the unpaired/
+    parametric >2-group case). A direct scipy.stats.f_oneway wrap,
+    NaN-dropped per group."""
+    clean = [np.asarray(g, dtype=float) for g in groups]
+    clean = [g[~np.isnan(g)] for g in clean]
+    clean = [g for g in clean if g.size]
+    if len(clean) < 2:
+        return np.nan
+    return float(sp_stats.f_oneway(*clean).pvalue)
 
 
 def test_same_dist(x, grp, test_type: str = "nonpar", sig_crit: float = 0.05):

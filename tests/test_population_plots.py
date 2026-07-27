@@ -17,7 +17,7 @@ MATLAB MCP tool:
 
 Plotting itself (colors, legends, exact star/marker placement) is
 validated visually via demo/demo_population_functions.py and the extended
-demo/demo_bigtable.py, same split as plot_timecourse.py's tests.
+demo/demo_population_analysis_framework.py, same split as plot_timecourse.py's tests.
 """
 import warnings
 from pathlib import Path
