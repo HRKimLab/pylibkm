@@ -216,6 +216,7 @@ def homogenize_psths(
     check_ginfo: bool = True,
     psth_sort_format: str = "unitkey5",
     valid_x_crit: float = 0.5,
+    repack: bool = True,
 ):
     """Port of libtimeseries/homogenize_psths.m (minus the `use_subgrp_psths`
     branch, which needs nullify_psth.m -- not ported; confirmed via a
@@ -244,14 +245,38 @@ def homogenize_psths(
     literally computes `grplabel_hashs(iR) = sum(double(cat(2,
     ginfo.unq_grp_label{:})))`, matching what's implemented here).
 
-    Returns (psths, x, n_grp, flist, b_valid) -- psths is a dict of just
-    the homogenized/valid psths (matches MATLAB's `repack=1` default).
+    `cpsth` may be a `dict[str, Psth]` (sorted by `psth_sort_format`) or a
+    list (MATLAB cell array: kept in order, names `r1..rN`, None = empty).
+
+    Returns (psths, x, n_grp, flist, b_valid). With `repack=True` (MATLAB's
+    default) `psths` holds only the valid psths and `flist`/`b_valid` are
+    filtered to match (all True). With `repack=False` every slot is kept in
+    its original position and invalid ones become None (MATLAB `[]`); this is
+    what `cat_tpsths` uses. Same container type as the input.
     """
-    flist, psth_list = sort_psth_structs(cpsth, psth_sort_format)
+    is_list = isinstance(cpsth, (list, tuple))
+    if is_list:
+        # MATLAB's cell-array input: names are r1..rN, order kept (no sort)
+        psth_list = list(cpsth)
+        flist = [f"r{i + 1}" for i in range(len(psth_list))]
+    else:
+        flist, psth_list = sort_psth_structs(cpsth, psth_sort_format)
     n_psth = len(psth_list)
 
+    def _pack(psths_dict, b_valid):
+        if repack:
+            return list(psths_dict.values()) if is_list else psths_dict
+        # repack=0: keep every slot in order, invalid ones emptied (MATLAB `[]`)
+        kept = [adjusted_or(i) if b_valid[i] else None for i in range(n_psth)]
+        return kept if is_list else dict(zip(flist, kept))
+
+    adjusted_cache: dict[int, object] = {}
+
+    def adjusted_or(i):
+        return adjusted_cache.get(i, psth_list[i])
+
     if n_psth == 0:
-        return {}, np.array([]), 0, flist, np.zeros(0, dtype=bool)
+        return ([] if is_list else {}), np.array([]), 0, flist, np.zeros(0, dtype=bool)
 
     if check_ginfo and not any(p is not None and p.ginfo is not None for p in psth_list):
         print("all ginfo is not valid. turn off check_ginfo")
@@ -321,13 +346,11 @@ def homogenize_psths(
             continue
         new_p, b_match = adjust_psth_range(x, p, adjust_x_anyway)
         adjusted[i] = new_p
+        adjusted_cache[i] = new_p
         if not np.isnan(grp_hash) and grp_hash_vals[i] == grp_hash and b_match:
             b_valid[i] = True
         else:
             print(f"grp hash does not match. exclude {flist[i]}")
-
-    if not np.any(b_valid):
-        return {}, x, n_grp, flist, b_valid
 
     n_excluded = n_psth - int(np.sum(b_valid))
     if n_excluded:
@@ -335,8 +358,15 @@ def homogenize_psths(
     else:
         print(f"homogenize_psths: no excluded paths (n={int(np.sum(b_valid))})")
 
+    if not np.any(b_valid):
+        # MATLAB returns before repacking; its `psths` output is then unset.
+        return ([] if is_list else {}), x, n_grp, flist, b_valid
+
     psths = {flist[i]: adjusted[i] for i in range(n_psth) if b_valid[i]}
-    return psths, x, n_grp, flist, b_valid
+    if repack:
+        b_valid = np.ones(int(b_valid.sum()), dtype=bool)
+        flist = [f for f in psths]
+    return _pack(psths, b_valid), x, n_grp, flist, b_valid
 
 
 # --- get_mpsths_events.m --------------------------------------------------

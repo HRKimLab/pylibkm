@@ -177,6 +177,11 @@ Dependencies: numpy, scipy, matplotlib, scikit-learn (PCA), pytest.
   real MATLAB on the 299 demo lick psths (`test_psth_ops_round2.py`). `_matlab_colon`
   mimics MATLAB's ulp-level `a:step:b` endpoint tolerance -- a loose tolerance gives one
   extra point vs MATLAB for steps like 0.0100000000000000089.
+  Round 3 added `cat_tpsths` (checked on real demo lick/loc psths, both `x_by` modes),
+  `tb2tpsths` (2D lists instead of MATLAB tables) and `eval_psths` (takes a Python
+  callable -- MATLAB code strings can't be evaluated). `population.homogenize_psths`
+  now also takes a list (MATLAB cell, names `r1..rN`, order kept) and `repack=False`
+  (invalid slots become None), which `cat_tpsths` needs.
 - `population.py` -- multi-session/population plotting (`libpopulation`'s
   `plot_mpsths.m`/`plot_mpsth_xneuron.m` and their hard dependencies):
   `str2unitkey5` (unit-name -> `[mid,sid,rid,tid,uid]` parsing),

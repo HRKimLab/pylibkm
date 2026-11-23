@@ -44,6 +44,9 @@ __all__ = [
     "filter_psth_by_cond",
     "print_psths_info",
     "combine_psths",
+    "eval_psths",
+    "tb2tpsths",
+    "cat_tpsths",
 ]
 
 
@@ -896,3 +899,212 @@ def combine_psths(filename: str, mids, analysis_root, *filters, verbose: bool = 
     if verbose:
         print_psths_info(comb)
     return comb, [], c_missing, []
+
+
+# ================================================================ round 3
+def eval_psths(psths, func):
+    """Port of eval_psths.m: apply an edit to every psth in a dict.
+
+    MATLAB takes a code string such as
+    `'psth.event.TELEPORT_CD(3) = psth.event.TELEPORT_CD(1)'` and `eval`s it
+    with the psth bound to `psth`. MATLAB code can't be run from Python, so
+    `func` is a Python callable `func(psth)` that edits `psth` in place
+    and/or returns it (a non-None return replaces the psth). The MATLAB
+    example becomes::
+
+        def f(psth):
+            psth.event["TELEPORT_CD"][2] = psth.event["TELEPORT_CD"][0]
+        eval_psths(ft_neuron, f)
+
+    Each psth is deep-copied first, so the input dict isn't modified.
+    """
+    if isinstance(psths, dict):
+        return {k: eval_psths(v, func) for k, v in psths.items()}
+    if not callable(func):
+        raise TypeError("func must be a callable taking the psth (MATLAB code strings can't be evaluated)")
+    psth = copy.deepcopy(psths)
+    out = func(psth)
+    return psth if out is None else out
+
+
+def tb2tpsths(tb, psths: dict, header: int = 1, row_names=None):
+    """Port of tb2tpsths.m: build a 2D table of psths from a table of unit names.
+
+    `tb` is a 2D list of strings (MATLAB cell; first `header` rows are the
+    column headers) -- empty cells and names starting with `%` or `-` are
+    skipped. Each other cell is looked up in `psths`. Returns
+    `(tpsth, tpsth_names, c_missing, col_names)`: 2D lists (header rows
+    removed) of psths / names with None where nothing was assigned, the
+    names not found, and column names (first word of each header cell, like
+    MATLAB's `strtok`; `Var1..` when `header=0`). MATLAB returns MATLAB
+    tables; `row_names` is just passed back for convenience.
+    """
+    n_r = len(tb)
+    n_c = max((len(r) for r in tb), default=0)
+    tpsth = [[None] * n_c for _ in range(n_r)]
+    names = [[None] * n_c for _ in range(n_r)]
+    c_missing: list[str] = []
+    n_assigned = 0
+    for i_r in range(header, n_r):
+        for i_c in range(n_c):
+            v = tb[i_r][i_c] if i_c < len(tb[i_r]) else None
+            if v is None or v == "" or str(v)[0] in "%-":
+                continue
+            v = str(v)
+            if v in psths:
+                tpsth[i_r][i_c] = psths[v]
+                names[i_r][i_c] = v
+                n_assigned += 1
+            else:
+                print(f"cannot find fieldname for tb({i_r + 1}, {i_c + 1}): {v}")
+                c_missing.append(v)
+    if header:
+        col_names = [str(tb[0][i]).split()[0] if i < len(tb[0]) and str(tb[0][i]).split() else f"Var{i + 1}"
+                     for i in range(n_c)]
+    else:
+        col_names = [f"tpsth{i + 1}" for i in range(n_c)]
+    tpsth, names = tpsth[header:], names[header:]
+    print(f"tb2tpsths: [{len(tpsth)} * {n_c}] assigned {n_assigned} entities. {len(c_missing)} entities are missing")
+    return tpsth, names, c_missing, col_names
+
+
+def _x_range(p):
+    if p is None:
+        return np.array([np.nan, np.nan])
+    px = np.asarray(p.x, dtype=float).reshape(-1)
+    return np.array([px.min(), px.max()])
+
+
+def _x_range_grp(p):
+    if p is None:
+        return None
+    px = np.asarray(p.x, dtype=float).reshape(-1)
+    m = np.atleast_2d(p.mean)
+    out = np.empty((m.shape[0], 2))
+    for i_g in range(m.shape[0]):
+        xs = px[~np.isnan(m[i_g])]
+        out[i_g] = (xs.min(), xs.max())
+    return out
+
+
+def cat_tpsths(tpsths, start_win=None, end_win=None, check_ginfo: bool = True,
+               rows: str = "all", x_by: str = "psth"):
+    """Port of cat_tpsths.m (function `cat_tpsth`): concatenate a
+    `[n_row, n_col]` table of psths horizontally, one output psth per row.
+
+    `tpsths` is a 2D list (MATLAB cell; None = empty). For each column:
+    - `x_by='psth'` (default): `homogenize_psths(column, repack=False)`, then
+      the column's common x range is the default window.
+    - `x_by='grp'`/`'group'`: no homogenizing; the per-group window is the
+      intersection of each group's non-NaN x range across the column.
+    Each column is then serialized (`serialize_psths`) with
+    `start_win[col]`/`end_win[col]` (default: the window above), and each
+    row's serialized psths are joined left to right. A row with an empty
+    cell becomes None (`rows='all'`), or the empty cell is filled with a
+    NaN copy of that column's first valid psth (`rows='pairwise'`).
+
+    The joined x is `(1:n)*dx` (starts at dx, unlike `serialize_psths`).
+    Returns `(conc, s_conc_border, s_borders)`: list of row psths, the x at
+    each column's end (from the last valid row), and each column's group
+    borders shifted onto the joined axis. MATLAB's `show_xlim` (a GUI table)
+    and the unused `tpsths_unitname` argument are not ported.
+    """
+    from .population import homogenize_psths
+
+    cols = [list(c) for c in zip(*tpsths)]  # column-major view
+    n_c = len(cols)
+    start_win = [None] * n_c if start_win is None else list(start_win)
+    end_win = [None] * n_c if end_win is None else list(end_win)
+    auto_start = [w is None for w in start_win]
+    auto_end = [w is None for w in end_win]
+
+    for i_c in range(n_c):
+        if x_by == "psth":
+            print(f"homogenize psths on column {i_c + 1}...")
+            cols[i_c], *_ = homogenize_psths(cols[i_c], repack=False, check_ginfo=check_ginfo)
+            xr = np.array([_x_range(p) for p in cols[i_c]])
+            u0 = np.unique(xr[~np.isnan(xr[:, 0]), 0])
+            u1 = np.unique(xr[~np.isnan(xr[:, 1]), 1])
+            if not (u0.size == 1 and u1.size == 1):
+                raise AssertionError("x range of homogenized psths is not unique")
+            if auto_start[i_c]:
+                start_win[i_c] = u0[0]
+            if auto_end[i_c]:
+                end_win[i_c] = u1[0]
+        elif x_by in ("grp", "group"):
+            xls = [_x_range_grp(p) for p in cols[i_c]]
+            n_grps = [x.shape[0] for x in xls if x is not None]
+            vals, cnts = np.unique(n_grps, return_counts=True)
+            mode_n = int(vals[np.argmax(cnts)])
+            xls = [np.full((mode_n, 2), np.nan) if x is None else x for x in xls]
+            stack = np.stack(xls, axis=2)
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", RuntimeWarning)
+                if auto_start[i_c]:
+                    start_win[i_c] = np.nanmax(stack[:, 0, :], axis=1)
+                if auto_end[i_c]:
+                    end_win[i_c] = np.nanmin(stack[:, 1, :], axis=1)
+        else:
+            raise ValueError(f"Unknown x_by: {x_by}")
+
+    ser_cols, s_borders = [], []
+    for i_c in range(n_c):
+        sc, sb = serialize_psths(cols[i_c], start_win[i_c], end_win[i_c])
+        ser_cols.append(sc)
+        s_borders.append(sb)
+    n_r = len(ser_cols[0]) if n_c else 0
+
+    conc: list = []
+    s_conc_border = None
+    for i_r in range(n_r):
+        row = [ser_cols[i_c][i_r] for i_c in range(n_c)]
+        if any(p is None for p in row):
+            if rows == "all":
+                conc.append(None)
+                continue
+            if rows == "pairwise":
+                for i_c, p in enumerate(row):
+                    if p is None:
+                        first = next(q for q in ser_cols[i_c] if q is not None)
+                        row[i_c] = nullify_psth(first)
+            else:
+                raise ValueError(f"Unknown rows option: {rows}")
+        means, sems, xs, rocs, border = [], [], [], [], []
+        for p in row:
+            if np.atleast_2d(p.mean).shape[0] != 1:
+                raise AssertionError("group # should be 1 for cancatenation")
+            means.append(np.atleast_2d(p.mean)[0])
+            sems.append(np.atleast_2d(p.sem)[0])
+            xs.append(np.asarray(p.x, dtype=float).reshape(-1))
+            if p.roc is not None and np.size(p.roc):
+                rocs.append(np.atleast_2d(p.roc)[0])
+            border.append(sum(a.size for a in xs))
+        comb_x = np.concatenate(xs)
+        new_x = np.arange(1, comb_x.size + 1) * (comb_x[1] - comb_x[0])
+        s_conc_border = new_x[np.array(border) - 1]
+        n = new_x.size
+        st = copy.deepcopy(row[0])
+        st.x = new_x
+        st.mean = np.concatenate(means)[None, :]
+        st.sem = np.concatenate(sems)[None, :]
+        st.roc = np.concatenate(rocs)[None, :] if rocs else np.empty((0, 0))
+        st.std = np.full((1, n), np.nan)
+        st.numel = np.ones((1, n))
+        st.pDiff = np.full((1, n), np.nan)
+        st.pBaseDiff = np.full((1, n), np.nan)
+        st.gname = np.array([1.0])
+        st.grp = np.array([1.0])
+        st.idx_sorted_by_num = np.array([1])
+        st.gnumel = np.array([1.0])
+        st.n_grp = np.array([1.0])
+        st.rate_rsp = np.empty((0, 0))
+        st.p2 = np.nan
+        st.event = None
+        conc.append(st)
+
+    if s_conc_border is None and n_c > 1:
+        raise RuntimeError("no valid row to concatenate (MATLAB errors here too: sConcBorder undefined)")
+    for i_c in range(1, n_c):
+        sb = np.asarray(s_borders[i_c], dtype=float)
+        s_borders[i_c] = s_conc_border[i_c - 1] + sb - sb.min()
+    return conc, s_conc_border, s_borders
