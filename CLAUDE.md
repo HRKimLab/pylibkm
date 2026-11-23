@@ -89,6 +89,15 @@ corresponding `.m` file in `Z:\km_lab\libkm` rather than guessing -- this
 port is partial and some of it intentionally deviates from the MATLAB
 source (see "Known deviations" below).
 
+## Open items for HRK to review (do not silently resolve)
+
+- **`realign_psth` trigger lands at x = -2 bins, not 0.** Root cause is
+  `km_internal/analysis_general/array2array_fixwin.m` (`off = nLen - tEvent`). HRK chose
+  (2026-11-23) to keep MATLAB's behaviour in Python for now and decide later whether to
+  fix both sides. Don't change `psth_ops.array2array_fixwin` without asking.
+- **`modify_psth` 'cropright'** is broken in MATLAB itself; Python raises
+  `NotImplementedError`. Same list is shown at the top of `PORTING_STATUS.md`.
+
 ## Porting status
 
 `PORTING_STATUS.md` lists every MATLAB file in `libtimeseries`/`libpopulation`/`libbigtable`
@@ -154,6 +163,13 @@ Dependencies: numpy, scipy, matplotlib, scikit-learn (PCA), pytest.
   (verified manually against `Z:\km_lab\libkm`'s actual `asave_psth.m`) --
   see "Scope" and the persistence-specific notes below for the `.mat`
   format and reliability decisions behind this module.
+- `psth_ops.py` -- in-memory psth-struct edits: `modify_psth` (every op except
+  `cropright`, which is broken in MATLAB itself), `nullify_psth`, `refine_psth`,
+  `realign_psth` (keeps MATLAB's -2-bin trigger offset from `array2array_fixwin`),
+  `sample_trials_psth`, plus helpers `find_closest`/`array2array_fixwin`. Fields are
+  classified by shape exactly as MATLAB's `fieldnames` loops do; 1D `x` is treated as a
+  MATLAB row vector and every other 1D field as a column. Tested against
+  `tests/fixtures/ref_psth_ops.mat` (`tests/libtimeseries/test_psth_ops.py`).
 - `population.py` -- multi-session/population plotting (`libpopulation`'s
   `plot_mpsths.m`/`plot_mpsth_xneuron.m` and their hard dependencies):
   `str2unitkey5` (unit-name -> `[mid,sid,rid,tid,uid]` parsing),
