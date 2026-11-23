@@ -355,3 +355,141 @@ def conv2rate(ch_type, ch_data, onset, offset):
         return stream2rate(ch_data, onset, offset)
     else:
         raise ValueError(f"Unknown conversion mode: {ch_type}")
+
+
+def _matlab_int32(v):
+    """MATLAB int32(): round half away from zero."""
+    v = np.asarray(v, dtype=float)
+    return (np.sign(v) * np.floor(np.abs(v) + 0.5)).astype(np.int64)
+
+
+def ts2trials(ms_event, ms_start_t, ms_finish_t, show_warning=True, sn_taken=1):
+    """Port of libtimeseries/ts2trials.m: assign event timestamps to trials.
+
+    For each trial, events with start <= t < finish are found. sn_taken=+n
+    keeps the first n, -n keeps the last n (left-aligned in the row, as in
+    MATLAB). Returns (ts_t [nTrial, |sn_taken|], n_event_t [nTrial]).
+
+    MATLAB's empty-input branch returns nEvent_T as [nTrial, |sn_taken|] NaN
+    (not [nTrial, 1]); replicated. `show_warning` is accepted for API
+    parity -- the MATLAB warnings are commented out, so it does nothing.
+    """
+    ms_event = np.asarray(ms_event, dtype=float).ravel()
+    ms_start_t = np.asarray(ms_start_t, dtype=float).ravel()
+    ms_finish_t = np.asarray(ms_finish_t, dtype=float).ravel()
+    n_taken = abs(int(sn_taken))
+    n_t = ms_start_t.size
+    if ms_event.size == 0 or ms_start_t.size == 0 or ms_finish_t.size == 0:
+        return np.full((n_t, n_taken), np.nan), np.full((n_t, n_taken), np.nan)
+    if ms_start_t.size != ms_finish_t.size:
+        raise ValueError("start and end time should be n * 1 vectors")
+    d = ms_finish_t - ms_start_t
+    if not np.all(d[~np.isnan(d)] >= 0):
+        raise ValueError("finish must be >= start")
+
+    ts_t = np.full((n_t, n_taken), np.nan)
+    n_event_t = np.full(n_t, np.nan)
+    for i_t in range(n_t):
+        valid = np.flatnonzero((ms_event >= ms_start_t[i_t]) & (ms_event < ms_finish_t[i_t]))
+        n_event_t[i_t] = valid.size
+        if valid.size == 0:
+            continue
+        k = min(valid.size, n_taken)
+        ts_t[i_t, :k] = ms_event[valid[:k]] if sn_taken > 0 else ms_event[valid[-k:]]
+    return ts_t, n_event_t
+
+
+def ts2feature(ts_resp, trigger, trial_start, trial_end, mode):
+    """Port of libtimeseries/ts2feature.m.
+
+    mode='latency': 1-based bin index (MATLAB `find(...,1)`) of the first
+        event in the `x > 0` part of compute_rate('timestamp', ...)'s
+        array_rsp; NaN if none.
+    mode='latency_nb': first `ts_resp - trial_start[i]` that is > 0, in ms
+        ("no boundary": ignores trial_end). trial_start must be a per-trial
+        vector here (MATLAB indexes it per trial).
+    Any other mode returns all NaN (MATLAB's switch has no otherwise).
+    """
+    trigger = np.asarray(trigger, dtype=float).ravel()
+    n_t = trigger.size
+    f = np.full(n_t, np.nan)
+    if mode == "latency":
+        x, _, array_rsp, _ = compute_rate("timestamp", ts_resp, trigger, trial_start, trial_end)
+        x = np.asarray(x).ravel()
+        if not np.any(x >= 0):
+            raise ValueError("start_trial should include 0")
+        arr = np.atleast_2d(array_rsp)[:, x > 0]
+        for i_t in range(n_t):
+            hit = np.flatnonzero(arr[i_t] != 0)
+            if hit.size:
+                f[i_t] = hit[0] + 1
+    elif mode == "latency_nb":
+        ts = np.asarray(ts_resp, dtype=float).ravel()
+        ts_start = np.asarray(trial_start, dtype=float).ravel()
+        for i_t in range(n_t):
+            rel = ts - ts_start[i_t]
+            hit = np.flatnonzero(rel > 0)
+            if hit.size:
+                f[i_t] = rel[hit[0]]
+    return f
+
+
+def stream2cell(stream, onset, offset, func=None):
+    """Port of libtimeseries/stream2cell.m: per-trial segments of a stream.
+
+    onset/offset are 1-based inclusive sample indices. MATLAB's default
+    `func` is `@mat2cell` with one argument, i.e. `{segment}`, so the default
+    output here is a list of 1D arrays. Trials with NaN or out-of-range
+    onset/offset get `np.nan`. onset < 1 errors in MATLAB; here it gives NaN
+    (same guard as `stream2rate`).
+    """
+    if func is None:
+        func = lambda seg: seg  # noqa: E731
+    stream = np.asarray(stream).ravel()
+    onset = np.asarray(onset, dtype=float).ravel()
+    offset = np.asarray(offset, dtype=float).ravel()
+    if onset.size != offset.size:
+        raise ValueError("onset and offset size does not match")
+    out = []
+    for o, e in zip(onset, offset):
+        if np.isnan(o) or np.isnan(e) or o > stream.size or e > stream.size or o < 1:
+            out.append(np.nan)
+        else:
+            out.append(func(stream[int(o) - 1:int(e)]))
+    return out
+
+
+def stream2rate_md(stream, onset, offset, func=None, sampling_rate=None):
+    """Port of libtimeseries/stream2rateMD.m.
+
+    stream : [Time, Neuron]. onset/offset : ms, converted to 1-based sample
+    indices via MATLAB `int32(ms/1000*sampling_rate)` (round half away from
+    zero). `func(segment, axis=0)` reduces over time; default np.nanmean.
+    Returns rate [1, Neuron, Trial] (MATLAB layout).
+
+    The range check uses MATLAB `length(stream)`, the *largest* dimension,
+    not the row count -- replicated. An index < 1 errors in MATLAB; NaN here.
+    """
+    if sampling_rate is None:
+        raise ValueError("sampling_rate is required (MATLAB has no default)")
+    if func is None:
+        func = np.nanmean
+    stream = np.asarray(stream, dtype=float)
+    if stream.ndim == 1:
+        stream = stream[:, None]
+    onset = np.asarray(onset, dtype=float).ravel()
+    offset = np.asarray(offset, dtype=float).ravel()
+    if onset.size != offset.size:
+        raise ValueError("onset and offset size does not match")
+    n_len = max(stream.shape)
+    rate = np.full((1, stream.shape[1], onset.size), np.nan)
+    for i_t, (o, e) in enumerate(zip(onset, offset)):
+        if np.isnan(o) or np.isnan(e):
+            continue
+        i0 = int(_matlab_int32(o / 1000 * sampling_rate))
+        i1 = int(_matlab_int32(e / 1000 * sampling_rate))
+        if i0 > n_len or i1 > n_len or i0 < 1:
+            continue
+        with np.errstate(all="ignore"):
+            rate[0, :, i_t] = func(stream[i0 - 1:i1, :], axis=0)
+    return rate

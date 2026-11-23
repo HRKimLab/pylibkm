@@ -41,10 +41,10 @@ Caller lists were found by a text search of `Z:\km_lab\libkm` and `Z:\km_lab\km_
 
 | Folder | MATLAB files | Full (1:1) | Partial | Not ported | Not ported (unused/legacy) | Demo script |
 |---|---|---|---|---|---|---|
-| [libtimeseries](#2-libtimeseries-123-matlab-files) | 123 | 51 | 20 | 22 | 29 | 1 |
+| [libtimeseries](#2-libtimeseries-123-matlab-files) | 123 | 54 | 21 | 18 | 29 | 1 |
 | [libpopulation](#3-libpopulation-59-matlab-files) | 59 | 11 | 9 | 8 | 29 | 2 |
 | [libbigtable](#4-libbigtable-38-matlab-files) | 38 | 11 | 3 | 13 | 10 | 1 |
-| **Total** | **220** | **73** | **32** | **43** | **68** | **4** |
+| **Total** | **220** | **76** | **33** | **39** | **68** | **4** |
 
 ## 2. libtimeseries (123 MATLAB files)
 
@@ -156,9 +156,9 @@ Caller lists were found by a text search of `Z:\km_lab\libkm` and `Z:\km_lab\km_
 | `serialize_single_psth` | `libtimeseries/psth_ops.py`: `serialize_single_psth` | Full (1:1) | psth_ops.py; events become a dict of <name>_G<g> | `tests/libtimeseries/test_psth_ops_round2.py` |
 | `set_mpsth_titles` | `libtimeseries/population.py`: `set_mpsth_titles` | Full (1:1) | population.py | `tests/libtimeseries/test_population.py` |
 | `sort_psth_structs` | `libtimeseries/population.py`: `sort_psth_structs` | Full (1:1) | population.py | `tests/libtimeseries/test_population.py` |
-| `stream2cell` | -- | Not ported | caller plot_movement_roc_analysis.m | -- |
+| `stream2cell` | `libtimeseries/rate.py`: `stream2cell` | Partial | rate.py; MATLAB's default func (@mat2cell, 1 arg) errors in current MATLAB, so the Python default returns the segment itself | `tests/libtimeseries/test_rate_round4.py` |
 | `stream2rate` | `libtimeseries/rate.py`: `stream2rate` | Full (1:1) | plot_timecourse.py | `tests/libtimeseries/test_vs_matlab.py` |
-| `stream2rateMD` | -- | Not ported | used by plot_timecourseMD.m; inlining not checked | -- |
+| `stream2rateMD` | `libtimeseries/rate.py`: `stream2rate_md` | Full (1:1) | rate.stream2rate_md; func is called as func(seg, axis=0) (MATLAB calls func(seg,1), which breaks for @max) | `tests/libtimeseries/test_rate_round4.py` |
 | `tb2tpsths` | `libtimeseries/psth_ops.py`: `tb2tpsths` | Full (1:1) | psth_ops.py; returns 2D lists + column names instead of MATLAB tables | `tests/libtimeseries/test_psth_ops_round3.py` |
 | `tb2unitkey` | -- | Not ported (unused/legacy) | no callers | -- |
 | `test_clusters` | -- | Not ported | caller pop_DARampingSU.m | -- |
@@ -170,9 +170,9 @@ Caller lists were found by a text search of `Z:\km_lab\libkm` and `Z:\km_lab\km_
 | `train2array_varwinMD` | `libtimeseries/align.py`: `train2array_varwinmd` | Full (1:1) | align.py | `tests/libtimeseries/test_vs_matlab.py` |
 | `ts2array` | `libtimeseries/align.py`: `ts2array` | Full (1:1) | align.py | `tests/libtimeseries/test_vs_matlab.py` |
 | `ts2count` | -- | Not ported (unused/legacy) | no callers | -- |
-| `ts2feature` | -- | Not ported | caller plot_laser_triggered_spike.m | -- |
+| `ts2feature` | `libtimeseries/rate.py`: `ts2feature` | Full (1:1) | rate.py; 'latency' and 'latency_nb' modes (all MATLAB has) | `tests/libtimeseries/test_rate_round4.py` |
 | `ts2rate` | `libtimeseries/rate.py`: `ts2rate` | Full (1:1) | plot_timecourse.py | `tests/libtimeseries/test_vs_matlab.py` |
-| `ts2trials` | -- | Not ported | caller fig_whisking.m | -- |
+| `ts2trials` | `libtimeseries/rate.py`: `ts2trials` | Full (1:1) | rate.py | `tests/libtimeseries/test_rate_round4.py` |
 
 ## 3. libpopulation (59 MATLAB files)
 

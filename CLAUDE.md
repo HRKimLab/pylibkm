@@ -124,7 +124,10 @@ Dependencies: numpy, scipy, matplotlib, scikit-learn (PCA), pytest.
 - `rate.py` -- `compute_rate_md`: wraps `train2array_varwinmd`, converts x to seconds, optional baseline subtraction.
   Also the non-MD `compute_rate` (all `data_type` branches: numeric covariate-binning,
   `'timestamp'`, `'stream'`/`'stream_2D'`, `'stream_lineplot'`) and `compute_psth`
-  (histogram-based PSTH via `ts2array`).
+  (histogram-based PSTH via `ts2array`). Round 4 added `ts2trials`, `ts2feature`,
+  `stream2cell`, `stream2rate_md` (`tests/libtimeseries/test_rate_round4.py`,
+  `ref_rate_round4.mat`). `stream2cell.m`'s default `@mat2cell` errors in current
+  MATLAB, so Python's default returns the raw segment.
 - `grouping.py` -- `grp2coloridx`: assigns 1-based group ids + colormap from a grouping variable
 - `colors.py` -- `get_cmap` (group colors) and `get_parula_cmap` (MATLAB's default
   `imagesc`/`image()` colormap since R2014b -- not a matplotlib built-in, so the exact
