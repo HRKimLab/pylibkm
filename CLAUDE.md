@@ -170,6 +170,13 @@ Dependencies: numpy, scipy, matplotlib, scikit-learn (PCA), pytest.
   classified by shape exactly as MATLAB's `fieldnames` loops do; 1D `x` is treated as a
   MATLAB row vector and every other 1D field as a column. Tested against
   `tests/fixtures/ref_psth_ops.mat` (`tests/libtimeseries/test_psth_ops.py`).
+  Round 2 added `serialize_single_psth`/`serialize_psths`, `filter_psth_group`,
+  `homogenize_psths_x`, `filter_psth_by_n`/`filter_psth_by_cond`, `print_psths_info`,
+  and `combine_psths` (port of `combine_matfile.m`, `analysis_root` passed explicitly
+  instead of the `gC` global). `filter_psth_group`+`combine_psths` were checked against
+  real MATLAB on the 299 demo lick psths (`test_psth_ops_round2.py`). `_matlab_colon`
+  mimics MATLAB's ulp-level `a:step:b` endpoint tolerance -- a loose tolerance gives one
+  extra point vs MATLAB for steps like 0.0100000000000000089.
 - `population.py` -- multi-session/population plotting (`libpopulation`'s
   `plot_mpsths.m`/`plot_mpsth_xneuron.m` and their hard dependencies):
   `str2unitkey5` (unit-name -> `[mid,sid,rid,tid,uid]` parsing),

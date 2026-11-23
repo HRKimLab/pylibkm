@@ -36,6 +36,14 @@ __all__ = [
     "refine_psth",
     "realign_psth",
     "sample_trials_psth",
+    "serialize_single_psth",
+    "serialize_psths",
+    "filter_psth_group",
+    "homogenize_psths_x",
+    "filter_psth_by_n",
+    "filter_psth_by_cond",
+    "print_psths_info",
+    "combine_psths",
 ]
 
 
@@ -118,8 +126,12 @@ def array2array_fixwin(ar_data: np.ndarray, t_event) -> tuple[np.ndarray, np.nda
 
 
 def _matlab_colon(a: float, step: float, b: float) -> np.ndarray:
-    """MATLAB's `a:step:b` (count includes b when it's reached up to fp noise)."""
-    n = int(np.floor((b - a) / step + 1e-10)) + 1
+    """MATLAB's `a:step:b`. MATLAB only tolerates a few ulps of rounding when
+    deciding whether `b` is reached (checked: `-2:0.0100000000000000089:4`
+    has 600 elements in MATLAB, not 601), so the tolerance here is
+    `3*eps(max(|a|,|b|))/|step|`, not a loose 1e-10."""
+    tol = 3 * np.spacing(max(abs(a), abs(b))) / abs(step)
+    n = int(np.floor((b - a) / step + tol)) + 1
     return a + step * np.arange(n)
 
 
@@ -467,3 +479,420 @@ def sample_trials_psth(psth: Psth, trials=None, xl=(-np.inf, np.inf), shuffled_p
         row += n_tr
     assert row == n_t
     return x, rsp, grp_out
+
+
+# ================================================================ round 2
+def _ginfo_field(ginfo, name):
+    """Read a field from a loaded MATLAB `ginfo` (dict or scipy mat_struct)."""
+    if ginfo is None:
+        return None
+    if isinstance(ginfo, dict):
+        return ginfo.get(name)
+    return getattr(ginfo, name, None)
+
+
+def _event_per_grp(psth: Psth, name: str) -> np.ndarray:
+    if psth.event is None or name not in psth.event:
+        raise KeyError(f"psth.event has no column {name!r}")
+    return np.atleast_1d(np.asarray(psth.event[name], dtype=float))
+
+
+def _per_grp_win(psth: Psth, win, n_g: int) -> np.ndarray:
+    """serialize_single_psth.m's start_win/end_win expansion."""
+    if isinstance(win, str):
+        return _event_per_grp(psth, win)
+    if isinstance(win, (list, tuple)) and len(win) == 1 and isinstance(win[0], str):
+        return _event_per_grp(psth, win[0])
+    w = np.atleast_1d(np.asarray(win, dtype=float)).reshape(-1)
+    if w.size == 1:
+        return np.full(n_g, w.item())
+    if w.size == n_g:
+        return w
+    raise ValueError(f"window must be scalar, n_grp ({n_g}) values or an event name")
+
+
+def serialize_single_psth(psth: Psth | None, start_win, end_win):
+    """Port of serialize_single_psth.m: lay a multi-group psth's groups end to
+    end as one 1-group psth.
+
+    For group `g`, the samples with `start_win[g] <= x < end_win[g]` are
+    concatenated (`mean`, `sem`, `roc`). The new `x` is `0:dx:...`. Events
+    become `<name>_G<g>` (seconds on the new axis, NaN when outside that
+    group's segment) plus a `CC_START_G<g>` marker per group. Trial-level
+    fields are reset as in MATLAB (`std`/`pDiff`/`pBaseDiff` NaN, `numel` =
+    total trials, `gname` = 1, `grp` = NaN, `gnumel` = NaN,
+    `n_grp` = total trials).
+
+    Returns `(psth, s_border)`: `s_border` is the new-axis x at the last sample
+    of each group (MATLAB's `comb_x(iBorder)`). `None` in -> `(None, None)`.
+    """
+    if psth is None:
+        return None, None
+    mean = np.atleast_2d(psth.mean)
+    n_g = mean.shape[0]
+    t_start = _per_grp_win(psth, start_win, n_g)
+    t_end = _per_grp_win(psth, end_win, n_g)
+    x = np.asarray(psth.x, dtype=float).reshape(-1)
+    dx = x[1] - x[0]
+    sem = np.atleast_2d(psth.sem)
+    roc = None if psth.roc is None or np.size(psth.roc) == 0 else np.atleast_2d(psth.roc)
+
+    comb_mean, comb_sem, comb_roc, comb_x = [], [], [], []
+    comb_event: dict[str, float] = {}
+    border = [0]
+    for i_g in range(n_g):
+        bv = (x >= t_start[i_g]) & (x < t_end[i_g])
+        comb_mean.append(mean[i_g, bv])
+        comb_sem.append(sem[i_g, bv])
+        if roc is not None:
+            comb_roc.append(roc[i_g, bv])
+        xs = x[bv]
+        xl = (np.min(xs), np.max(xs)) if xs.size else (np.nan, np.nan)
+        comb_event[f"CC_START_G{i_g + 1}"] = border[-1] * dx
+        for name, vals in (psth.event or {}).items():
+            v = np.atleast_1d(np.asarray(vals, dtype=float))[i_g]
+            if v >= xl[0] and v <= xl[1]:
+                comb_event[f"{name}_G{i_g + 1}"] = border[-1] * dx + (v - xl[0])
+            else:
+                comb_event[f"{name}_G{i_g + 1}"] = np.nan
+        comb_x.append(xs)
+        border.append(sum(a.size for a in comb_x))
+    i_border = np.array(border[1:], dtype=int)
+    n_x = sum(a.size for a in comb_x)
+    new_x = np.arange(n_x) * dx
+    s_border = new_x[i_border - 1]
+    n_t = np.nansum(np.asarray(psth.n_grp, dtype=float))
+
+    ret = copy.deepcopy(psth)
+    ret.x = new_x
+    ret.mean = np.concatenate(comb_mean)[None, :]
+    ret.sem = np.concatenate(comb_sem)[None, :]
+    ret.roc = np.concatenate(comb_roc)[None, :] if comb_roc else np.empty((0, 0))
+    ret.std = np.full((1, n_x), np.nan)
+    ret.numel = np.full((1, n_x), n_t)
+    ret.pDiff = np.full((1, n_x), np.nan)
+    ret.pBaseDiff = np.full((1, n_x), np.nan)
+    ret.gname = np.array([1.0])
+    ret.idx_sorted_by_num = np.array([1])
+    ret.gnumel = np.array([np.nan])
+    ret.grp = np.array([np.nan])
+    ret.n_grp = np.array([np.sum(np.asarray(psth.n_grp, dtype=float))])
+    if psth.cmap is not None and np.size(psth.cmap):
+        ret.cmap = np.atleast_2d(psth.cmap)[:1]
+    ret.n_color = 1
+    if comb_event:
+        ret.event = {k: np.array([v]) for k, v in comb_event.items()}
+    print(f"serialize {n_g} groups into 1, x = [{np.min(new_x):g} {np.max(new_x):g}]")
+    return ret, s_border
+
+
+def serialize_psths(st, start_win, end_win):
+    """Port of serialize_psths.m: `serialize_single_psth` on a single `Psth`,
+    each value of a `dict[str, Psth]`, or each element of a list. Returns
+    `(st, s_border)`; for a dict/list, `s_border` is the last psth's, like
+    MATLAB."""
+    if isinstance(st, dict):
+        out, s_border = {}, None
+        for k, v in st.items():
+            print(f"{k}: ", end="")
+            out[k], s_border = serialize_single_psth(v, start_win, end_win)
+        return out, s_border
+    if isinstance(st, (list, tuple)):
+        out, s_border = [], None
+        for v in st:
+            r, s_border = serialize_single_psth(v, start_win, end_win)
+            out.append(r)
+        return out, s_border
+    return serialize_single_psth(st, start_win, end_win)
+
+
+def _grp_extreme_gnumel(psth: Psth, which: str):
+    """filter_psth_group.m's argmax_gnumel/argmin_gnumel subfunctions."""
+    gnumel = np.asarray(psth.gnumel, dtype=float).reshape(-1)
+    i_m = int(np.argmax(gnumel) if which == "max" else np.argmin(gnumel))
+    b_vg = np.zeros(gnumel.size, dtype=bool)
+    b_vg[i_m] = True
+    gname = np.asarray(psth.gname, dtype=float).reshape(-1)
+    grp = np.asarray(psth.grp, dtype=float).reshape(-1)
+    b_vt = grp == gname[i_m]
+    if which == "max" and b_vt.sum() != gnumel[i_m]:
+        raise AssertionError(f"# of group ({gname[i_m]}) does not match")
+    name = getattr(psth, "name", "")
+    print(f"[{name}] filter group {gname[i_m]:g} (n={gnumel[i_m]:g}) out of "
+          + " ".join(f"{g:g}" for g in gname))
+    return b_vg, b_vt
+
+
+def filter_psth_group(psths, filter_grp_func):
+    """Port of filter_psth_group.m: keep only some groups of each psth.
+
+    `filter_grp_func` is a boolean per-group vector, `'argmax_gnumel'` /
+    `'argmin_gnumel'` (keep the group with the most / fewest trials), or a
+    callable `f(psth) -> (b_vg, b_vt)`. Works on a `Psth`, a
+    `dict[str, Psth]`, or a list (None entries skipped).
+
+    Per-group fields (row count == n groups) keep the chosen rows;
+    per-trial fields (row count == n trials) keep the chosen trials, or
+    become empty when the filter gives no trial mask (boolean vector case).
+    For argmax/argmin `gname` becomes 1 and `grp` all ones, as in MATLAB.
+    `'regexp'` is unimplemented in MATLAB too. MATLAB's argmax/argmin print
+    `psth.name`, which only exists on psths saved by `asave_psth`; Python
+    `Psth` has no such field, so the name prints blank.
+    """
+    if isinstance(psths, dict):
+        return {k: filter_psth_group(v, filter_grp_func) for k, v in psths.items()}
+    if isinstance(psths, list):
+        return [filter_psth_group(v, filter_grp_func) if v is not None else None for v in psths]
+    if not isinstance(psths, Psth):
+        raise AssertionError("psths is not psth struct")
+    psth = copy.deepcopy(psths)
+    n_g = np.atleast_2d(psth.mean).shape[0]
+    n_t = np.asarray(psth.grp).reshape(-1).size
+
+    named = None
+    if isinstance(filter_grp_func, str):
+        if filter_grp_func == "regexp":
+            raise NotImplementedError("Not implemented yet (also unimplemented in MATLAB)")
+        if filter_grp_func not in ("argmax_gnumel", "argmin_gnumel"):
+            raise ValueError(f"Unknown filter_grp_func: {filter_grp_func}")
+        named = filter_grp_func
+    elif not callable(filter_grp_func):
+        b = np.asarray(filter_grp_func).reshape(-1)
+        if b.size != n_g:
+            raise AssertionError(
+                f"size of group in psth ({n_g}) should be same as # of rows in the argument ({b.size})")
+    if n_g == 1:
+        return psth
+
+    if named is not None:
+        b_vg, b_vt = _grp_extreme_gnumel(psth, "max" if named == "argmax_gnumel" else "min")
+    elif callable(filter_grp_func):
+        b_vg, b_vt = filter_grp_func(psth)
+        b_vg = np.asarray(b_vg, dtype=bool).reshape(-1)
+    else:
+        b_vg, b_vt = np.asarray(filter_grp_func, dtype=bool).reshape(-1), None
+    if b_vg.size != n_g:
+        raise AssertionError("filter_grp_func output is not the same as group #")
+
+    for fn in _array_fields(psth):
+        if fn in _PY_ONLY:
+            continue
+        orig = getattr(psth, fn)
+        a = _as_matlab_2d(fn, orig)
+        if a is None:
+            continue
+        rows = a.shape[0]
+        if rows == 1:
+            continue
+        if rows == n_g:
+            setattr(psth, fn, _restore_shape(orig, a[b_vg, :]))
+        elif rows == n_t:
+            if b_vt is None:
+                setattr(psth, fn, np.empty((0,) if np.ndim(orig) == 1 else (0, 0)))
+            else:
+                setattr(psth, fn, _restore_shape(orig, a[np.asarray(b_vt, dtype=bool).reshape(-1), :]))
+    if psth.cmap is not None and np.ndim(psth.cmap) == 2 and psth.cmap.shape[0] == n_g:
+        psth.cmap = psth.cmap[b_vg]
+    psth.n_color = int(b_vg.sum())
+    # MATLAB: [~, idx_sorted_by_num] = sort(gnumel) -- 1-based indices
+    psth.idx_sorted_by_num = np.argsort(np.asarray(psth.gnumel, dtype=float).reshape(-1), kind="stable") + 1
+    if named is not None:
+        psth.gname = np.array([1.0])
+        psth.grp = np.ones(np.shape(psth.grp))
+    return psth
+
+
+def homogenize_psths_x(st: dict, x=None, x_mode: str = "intersect"):
+    """Port of homogenize_psths_x.m: give every psth in a dict the same x.
+
+    `x_mode`: `'intersect'` (common range), `'union'` (NaN-pad to the full
+    range), `'manual'` (crop/pad to `x`'s range), `'must_include'` (drop
+    psths whose range doesn't cover `x`). Time points are matched in whole
+    milliseconds (`round(1000*x)`), as in MATLAB. Every psth must share the
+    same bin, else ValueError.
+
+    For `'must_include'` MATLAB (and this port) does not reshape the kept
+    psths, then asserts they all share one x -- so it only succeeds when they
+    already do. `'union'` errors in MATLAB whenever the target `xl1:bin:xl2`
+    loses its last point to floating-point drift (seen with bin
+    0.0100000000000000089 over -2..4): the padded psth then has one more
+    sample than the target. This port reproduces that error rather than
+    guessing a fix; the real caller (`pop_DARampingSU.m`) uses the default
+    `'intersect'`. Returns `(st, b_valid)`.
+    """
+    st = dict(st)
+    ids = list(st.keys())
+
+    def info(p):
+        px = np.asarray(p.x, dtype=float).reshape(-1)
+        return px[1] - px[0], np.min(px), np.max(px)
+
+    bins, mins, maxs = (np.array(v) for v in zip(*(info(st[k]) for k in ids)))
+    b_valid = np.ones(len(ids), dtype=bool)
+    if np.unique(bins).size != 1:
+        raise ValueError(f"x bins of PSTHs are mroe than one: {np.unique(bins)}")
+    x_bin = bins[0]
+    xa = None if x is None else np.asarray(x, dtype=float).reshape(-1)
+    extra_lo = [] if xa is None else [xa.min()]
+    extra_hi = [] if xa is None else [xa.max()]
+    if x_mode == "intersect":
+        xl = (max(list(mins) + extra_lo), min(list(maxs) + extra_hi))
+    elif x_mode == "union":
+        xl = (min(list(mins) + extra_lo), max(list(maxs) + extra_hi))
+    elif x_mode in ("manual", "must_include"):
+        if xa is None or xa.size == 0:
+            raise AssertionError("x should not be empty")
+        xl = (xa.min(), xa.max())
+        if x_mode == "must_include":
+            b_valid = (mins <= xl[0]) & (maxs >= xl[1])
+    else:
+        raise ValueError(f"Unknown x_mode: {x_mode}")
+
+    new_x = _matlab_colon(xl[0], x_bin, xl[1])
+    ms = np.round(1000 * new_x)
+    print(f"target x: {xl[0]:.2f}:{x_bin:.2f}:{xl[1]:.2f}")
+
+    for k in ids:
+        p = st[k]
+        p_ms = np.round(1000 * np.asarray(p.x, dtype=float).reshape(-1))
+        if p_ms.size == ms.size and np.all(p_ms == ms):
+            continue
+        if x_mode not in ("intersect", "union", "manual"):
+            continue
+        p = copy.deepcopy(p)
+        b_src = np.isin(p_ms, ms)
+        b_dst = np.isin(ms, p_ms)
+        for fn in _array_fields(p):
+            if fn == "x":
+                continue
+            orig = getattr(p, fn)
+            a = _as_matlab_2d(fn, orig)
+            if a is None or a.shape[1] != p_ms.size:
+                continue
+            if x_mode == "intersect":
+                a = a[:, b_src]
+            else:
+                src = a if x_mode == "union" else a[:, b_src]
+                out = np.full((a.shape[0], ms.size), np.nan)
+                out[:, b_dst] = src
+                a = out
+            setattr(p, fn, _restore_shape(orig, a))
+        if x_mode == "intersect" and int(b_src.sum()) != new_x.size:
+            raise AssertionError("psth.x size does not match the target x")
+        p.x = new_x.copy()
+        st[k] = p
+
+    if len({tuple(info(st[k])) for k in ids}) != 1:
+        raise AssertionError("psth x ranges were not homogenized")
+    if not b_valid.all():
+        print("Excluded psths:")
+        for k, ok in zip(ids, b_valid):
+            if not ok:
+                b, lo, hi = info(st[k])
+                print(f"{k}\t {lo:.2f}:{b:.2f}:{hi:.2f}")
+        st = {k: st[k] for k, ok in zip(ids, b_valid) if ok}
+    return st, b_valid
+
+
+def filter_psth_by_n(st: dict, n_grp=np.nan) -> dict:
+    """Port of filter_psth_by_n.m: keep psths with exactly `n_grp` groups
+    (NaN = keep all). Output is sorted like `sort_psth_structs`."""
+    from .population import sort_psth_structs
+
+    flist, plist = sort_psth_structs(st)
+    bv = np.ones(len(flist), dtype=bool)
+    if not np.isnan(n_grp):
+        for i, p in enumerate(plist):
+            bv[i] = p is not None and np.atleast_2d(p.mean).shape[0] == n_grp
+    print(f"filter in {int(bv.sum())} out of {bv.size} psths")
+    return {f: p for f, p, b in zip(flist, plist, bv) if b}
+
+
+def filter_psth_by_cond(st: dict, name: str = "") -> dict:
+    """Port of filter_psth_by_cond.m: keep psths where any
+    `ginfo.unq_grp_label` matches regex `name`. A psth without `ginfo`
+    errors in MATLAB; here it raises KeyError."""
+    import re
+
+    from .population import sort_psth_structs
+
+    flist, plist = sort_psth_structs(st)
+    bv = np.ones(len(flist), dtype=bool)
+    for i, (f, p) in enumerate(zip(flist, plist)):
+        labels = _ginfo_field(p.ginfo, "unq_grp_label")
+        if labels is None:
+            raise KeyError(f"{f}: psth has no ginfo.unq_grp_label")
+        bv[i] = any(re.search(name, str(s)) for s in np.atleast_1d(labels))
+    print(f"filter in {int(bv.sum())} out of {bv.size} psths")
+    return {f: p for f, p, b in zip(flist, plist, bv) if b}
+
+
+def print_psths_info(st: dict) -> list[dict]:
+    """Port of print_psths_info.m: print x1/x2/dx/n_grp/GrpLabel per psth.
+    Returns the rows (MATLAB returns a table)."""
+    rows = []
+    for k, p in st.items():
+        px = np.asarray(p.x, dtype=float).reshape(-1)
+        lab = _ginfo_field(p.ginfo, "grp_label")
+        lab = "" if lab is None else " ".join(str(s) for s in np.atleast_1d(lab)) + " "
+        rows.append({"name": k, "x1": px.min(), "x2": px.max(), "dx": px[1] - px[0],
+                     "n_grp": np.atleast_2d(p.mean).shape[0], "GrpLabel": lab})
+    w = max([len(r["name"]) for r in rows] + [4])
+    print(f"{'':<{w}}  {'x1':>8} {'x2':>8} {'dx':>8} {'n_grp':>6}  GrpLabel")
+    for r in rows:
+        print(f"{r['name']:<{w}}  {r['x1']:8.3f} {r['x2']:8.3f} {r['dx']:8.3f} {r['n_grp']:6d}  {r['GrpLabel']}")
+    return rows
+
+
+def combine_psths(filename: str, mids, analysis_root, *filters, verbose: bool = False):
+    """Port of combine_matfile.m (whose function is named `combine_psths`):
+    load `<analysis_root>/<mid>/<filename>` for each subject and merge their
+    psths into one dict.
+
+    MATLAB reads `ANALYSIS_ROOT` from the global `gC`; here it's an argument.
+    `filters` are passed to `filter_psth` per file. Returns
+    `(comb, mid_list, c_missing, c_inv_psth)`; `mid_list`/`c_inv_psth` are
+    always empty, as in MATLAB. When a psth name repeats across files MATLAB
+    hits an undefined variable (`fn{iD}`) in its warning and errors; this
+    port does what the code evidently means -- warn and keep the later one.
+    `c_missing` lists dataname filters (a list of strings) that matched
+    nothing.
+    """
+    from pathlib import Path
+
+    from .population import filter_psth
+    from .psth_io import dict_to_psth, load_psth
+
+    comb: dict = {}
+    for mid in np.atleast_1d(mids):
+        fpath = Path(analysis_root) / str(int(mid)) / filename
+        if not fpath.exists():
+            continue
+        try:
+            d = {k: dict_to_psth(v) for k, v in load_psth(fpath).items()}
+        except Exception as e:  # MATLAB: errordlg + continue
+            warnings.warn(f"loading file failed: {fpath} ({e})")
+            continue
+        if filters:
+            d, _ = filter_psth(d, *filters, verbose=False)
+        for k, v in d.items():
+            if k in comb:
+                warnings.warn(f"Redundant psth found ({k}). psth will be overwritten")
+            comb[k] = v
+
+    c_dataname = None
+    for f in filters:
+        if isinstance(f, (list, tuple)) and all(isinstance(s, str) for s in f):
+            c_dataname = list(f)
+    stem = Path(filename).stem
+    c_missing: list[str] = []
+    if c_dataname is None:
+        print(f"combined psths ({stem}) from {np.size(mids)} Ss, out ({len(comb)})")
+    else:
+        c_missing = sorted(set(c_dataname) - set(comb))
+        print(f"combined psths ({stem}) from {np.size(mids)} Ss, filters ({len(c_dataname)}), out ({len(comb)}) ")
+        if c_missing:
+            print("missing psths: " + " ".join(c_missing))
+    if verbose:
+        print_psths_info(comb)
+    return comb, [], c_missing, []

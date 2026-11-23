@@ -15,6 +15,11 @@ and every intentional deviation from MATLAB is in `CLAUDE.md` ("Scope" and "Know
 >    to fix it in MATLAB and Python together.
 > 2. **`modify_psth(..., 'cropright', ...)` errors in MATLAB** (assigns `iVT-1` values into
 >    `iVT` slots). No caller uses it; Python raises `NotImplementedError`.
+>
+> 3. **`demo_population_analysis_framework.m` loads 0 psths** with its own
+>    `ANALYSIS_ROOT = 'Z:/km_lab/libkm/demo/result'` (no trailing backslash), because
+>    `load_psth_files` joins root and subject id without a separator. With a trailing `\` it
+>    loads 299 lick psths. MATLAB side not changed.
 
 **Porting** column:
 - **Full (1:1)** -- every option/branch of the MATLAB function is ported.
@@ -36,10 +41,10 @@ Caller lists were found by a text search of `Z:\km_lab\libkm` and `Z:\km_lab\km_
 
 | Folder | MATLAB files | Full (1:1) | Partial | Not ported | Not ported (unused/legacy) | Demo script |
 |---|---|---|---|---|---|---|
-| [libtimeseries](#2-libtimeseries-123-matlab-files) | 123 | 41 | 19 | 33 | 29 | 1 |
+| [libtimeseries](#2-libtimeseries-123-matlab-files) | 123 | 49 | 19 | 25 | 29 | 1 |
 | [libpopulation](#3-libpopulation-59-matlab-files) | 59 | 11 | 9 | 8 | 29 | 2 |
 | [libbigtable](#4-libbigtable-38-matlab-files) | 38 | 11 | 3 | 13 | 10 | 1 |
-| **Total** | **220** | **63** | **31** | **54** | **68** | **4** |
+| **Total** | **220** | **71** | **31** | **46** | **68** | **4** |
 
 ## 2. libtimeseries (123 MATLAB files)
 
@@ -47,17 +52,17 @@ Caller lists were found by a text search of `Z:\km_lab\libkm` and `Z:\km_lab\km_
 |---|---|---|---|---|
 | `adjust_grp_markers` | -- | Not ported (unused/legacy) | no callers | -- |
 | `adjust_psth_range` | `libtimeseries/population.py`: `adjust_psth_range` | Full (1:1) | population.py | `tests/libtimeseries/test_population.py` |
-| `append_psth` | -- | Not ported | wrapper of save_psth append; caller analyze_vstim_loclatency.m | -- |
+| `append_psth` | -- | Not ported | wrapper of the legacy key-based save_psth.m; use psth_io.save_psth (asave_psth) instead; caller analyze_vstim_loclatency.m | -- |
 | `array2ts` | -- | Not ported (unused/legacy) | no callers | -- |
 | `asave_psth` | `libtimeseries/psth_io.py`: `save_psth` | Full (1:1) | psth_io.save_psth | `demo/demo_timecourse_data_analysis.py`<br>`tests/libtimeseries/test_psth_io.py` |
 | `cat_tpsths` | -- | Not ported | caller pop_DARamping_rev1.m | -- |
 | `cell2psths` | `libtimeseries/population.py`: `cell2psths` | Full (1:1) | population.py | `tests/libtimeseries/test_population.py` |
 | `cluster_psths` | `libtimeseries/statespace.py`: `cluster_psths` | Partial | libss statespace.py; pca+kmeans only | `libss/demo_analyse_state_space.py`<br>`tests/libss/test_statespace_libss.py` |
 | `color_legend` | -- | Not ported | used by plot_psma.m legend colouring | -- |
-| `combine_matfile` | -- | Not ported | caller pop_DARampingSU.m | -- |
+| `combine_matfile` | `libtimeseries/psth_ops.py`: `combine_psths` | Full (1:1) | psth_ops.combine_psths; analysis_root is an argument (MATLAB uses global gC); fixes MATLAB's undefined fn{iD} in the duplicate-psth warning | `tests/libtimeseries/test_psth_ops_round2.py` |
 | `combine_psth_trials` | `libtimeseries/population.py`: `combine_psth_trials` | Partial | population.py; subset used by real callers | `tests/libtimeseries/test_population.py` |
 | `combine_psths` | -- | Not ported (unused/legacy) | duplicate of combine_matfile, no callers | -- |
-| `compute_avggrp` | `libtimeseries/avggrp.py`: `compute_avggrp` | Partial | avggrp.py; no anova_rm/test_timediff/ROC/FDR | `tests/libtimeseries/test_avggrp_test_diff.py`<br>`tests/libtimeseries/test_psth_io.py`<br>`tests/libtimeseries/test_psth_ops.py`<br>`tests/libtimeseries/test_vs_matlab.py` |
+| `compute_avggrp` | `libtimeseries/avggrp.py`: `compute_avggrp` | Partial | avggrp.py; no anova_rm/test_timediff/ROC/FDR | `tests/libtimeseries/test_avggrp_test_diff.py`<br>`tests/libtimeseries/test_psth_io.py`<br>`tests/libtimeseries/test_psth_ops.py`<br>`tests/libtimeseries/test_psth_ops_round2.py`<br>`tests/libtimeseries/test_vs_matlab.py` |
 | `compute_avggrpMD` | -- | Not ported (unused/legacy) | superseded by compute_avggrpTNC | -- |
 | `compute_avggrpTCN` | -- | Not ported (unused/legacy) | superseded by compute_avggrpTNC | -- |
 | `compute_avggrpTNC` | `libtimeseries/avggrp.py`: `compute_avggrp_tnc` | Partial | avggrp.compute_avggrp_tnc; no stats | `tests/libtimeseries/test_vs_matlab.py` |
@@ -76,9 +81,9 @@ Caller lists were found by a text search of `Z:\km_lab\libkm` and `Z:\km_lab\km_
 | `errorbar_patch_transparent` | -- | Not ported | patch_tp mode of draw_errorbar | -- |
 | `eval_psths` | -- | Not ported | caller pop_DARamping_rev1.m | -- |
 | `filter_psth` | `libtimeseries/population.py`: `filter_psth` | Full (1:1) | population.py | `tests/libtimeseries/test_population.py` |
-| `filter_psth_by_cond` | -- | Not ported | caller pop_VTA_SUs.m | -- |
-| `filter_psth_by_n` | -- | Not ported | caller demo_analyse_state_space.m (only n_grp>=10 inlined) | -- |
-| `filter_psth_group` | -- | Not ported | caller demo_population_analysis_framework.m | -- |
+| `filter_psth_by_cond` | `libtimeseries/psth_ops.py`: `filter_psth_by_cond` | Full (1:1) | psth_ops.py; not compared with MATLAB (needs psths with ginfo) | none (may run inside a tested caller) |
+| `filter_psth_by_n` | `libtimeseries/psth_ops.py`: `filter_psth_by_n` | Full (1:1) | psth_ops.py | `libss/demo_analyse_state_space.py`<br>`tests/libss/test_statespace_libss.py`<br>`tests/libtimeseries/test_psth_ops_round2.py` |
+| `filter_psth_group` | `libtimeseries/psth_ops.py`: `filter_psth_group` | Full (1:1) | psth_ops.py; checked on 299 real demo psths | `tests/libtimeseries/test_psth_ops_round2.py` |
 | `filter_psth_trials` | -- | Not ported (unused/legacy) | no callers | -- |
 | `fit_psth` | -- | Not ported | caller pop_DA_GCaMP_ramping.m | -- |
 | `generate_axis` | `libtimeseries/plot_timecourse.py`: `plot_timecourse` | Full (1:1) | folded into plot_timecourse | `demo/demo_timecourse_data_analysis.py`<br>`tests/libpopulation/test_population_plots.py`<br>`tests/libutil/test_libutil_drawrefs.py` |
@@ -87,7 +92,7 @@ Caller lists were found by a text search of `Z:\km_lab\libkm` and `Z:\km_lab\km_
 | `grp_psth_structs` | -- | Not ported | needed by plot_mpsth_xgrp | -- |
 | `homogenize_psths` | `libtimeseries/population.py`: `homogenize_psths` | Partial | population.py; no use_subgrp_psths | `tests/libtimeseries/test_population.py` |
 | `homogenize_psths_grp` | -- | Not ported (unused/legacy) | no callers | -- |
-| `homogenize_psths_x` | -- | Not ported | caller pop_DARampingSU.m | -- |
+| `homogenize_psths_x` | `libtimeseries/psth_ops.py`: `homogenize_psths_x` | Full (1:1) | psth_ops.py; 'union' errors when the target x loses its endpoint to fp drift, same as MATLAB | `tests/libtimeseries/test_psth_ops_round2.py` |
 | `image_continuous_array` | `libtimeseries/plot_timecourse.py`: `image_continuous_array` | Full (1:1) | plot_timecourse.py | none (may run inside a tested caller) |
 | `load_all_psths` | `libtimeseries/psth_io.py`: `load_all_psths` | Partial | psth_io.py; no repo arg, no dataname_torun/bLoaded outputs | none (may run inside a tested caller) |
 | `load_psth_files` | -- | Not ported | lab-network paths | -- |
@@ -126,7 +131,7 @@ Caller lists were found by a text search of `Z:\km_lab\libkm` and `Z:\km_lab\km_
 | `plot_timecourseMD` | `libtimeseries/timecourse.py`: `plot_timecourse_md` | Partial | timecourse.plot_timecourse_md; stream only | `libss/demo_analyse_state_space.py` |
 | `plot_tuningfunc` | -- | Not ported (unused/legacy) | no callers | -- |
 | `plotraster_array` | -- | Not ported (unused/legacy) | no callers (plot_raster_array.m is the live one) | -- |
-| `print_psths_info` | -- | Not ported | console printout; used by combine_matfile | -- |
+| `print_psths_info` | `libtimeseries/psth_ops.py`: `print_psths_info` | Full (1:1) | psth_ops.py; returns a list of dicts instead of a MATLAB table | none (may run inside a tested caller) |
 | `print_psths_loading_info` | -- | Not ported (unused/legacy) | console-only | -- |
 | `psth2pd` | -- | Not ported (unused/legacy) | no callers | -- |
 | `psth2pdcol` | -- | Not ported (unused/legacy) | no callers | -- |
@@ -147,8 +152,8 @@ Caller lists were found by a text search of `Z:\km_lab\libkm` and `Z:\km_lab\km_
 | `sample_trials_psth` | `libtimeseries/psth_ops.py`: `sample_trials_psth` | Full (1:1) | psth_ops.py (numpy RNG, so draws differ from MATLAB's randsample) | `tests/libtimeseries/test_psth_ops.py` |
 | `save_psth` | -- | Not ported (unused/legacy) | superseded by asave_psth | -- |
 | `select_representative_psths` | `libtimeseries/population.py`: `select_representative_psths` | Full (1:1) | population.py | none (may run inside a tested caller) |
-| `serialize_psths` | -- | Not ported | used by cat_tpsths, demo_timecourse_data_analysis.m | -- |
-| `serialize_single_psth` | -- | Not ported | used by serialize_psths | -- |
+| `serialize_psths` | `libtimeseries/psth_ops.py`: `serialize_psths` | Full (1:1) | psth_ops.py | none (may run inside a tested caller) |
+| `serialize_single_psth` | `libtimeseries/psth_ops.py`: `serialize_single_psth` | Full (1:1) | psth_ops.py; events become a dict of <name>_G<g> | `tests/libtimeseries/test_psth_ops_round2.py` |
 | `set_mpsth_titles` | `libtimeseries/population.py`: `set_mpsth_titles` | Full (1:1) | population.py | `tests/libtimeseries/test_population.py` |
 | `sort_psth_structs` | `libtimeseries/population.py`: `sort_psth_structs` | Full (1:1) | population.py | `tests/libtimeseries/test_population.py` |
 | `stream2cell` | -- | Not ported | caller plot_movement_roc_analysis.m | -- |
