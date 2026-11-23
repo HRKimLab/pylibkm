@@ -89,6 +89,13 @@ corresponding `.m` file in `Z:\km_lab\libkm` rather than guessing -- this
 port is partial and some of it intentionally deviates from the MATLAB
 source (see "Known deviations" below).
 
+## Porting status
+
+`PORTING_STATUS.md` lists every MATLAB file in `libtimeseries`/`libpopulation`/`libbigtable`
+with its Python function, porting level (full/partial/not ported), and the test file that checks it.
+Update it whenever a port round adds or changes a function. Tests live in `tests/<lib>/`;
+shared MATLAB fixtures stay in `tests/fixtures/`.
+
 ## Setup
 
 ```
@@ -194,7 +201,7 @@ Dependencies: numpy, scipy, matplotlib, scikit-learn (PCA), pytest.
   for a real, MATLAB-workspace-confirmed example. MATLAB's `cPSTH` (struct-of-named-psths)
   is a plain `dict[str, Psth]` here, same representation `psth_io.py`'s
   loaders already return. See "Scope" below for what's deliberately not
-  ported out of this category, and `tests/test_population.py`/`demo/` for
+  ported out of this category, and `tests/libtimeseries/test_population.py`/`demo/` for
   validation.
 - `statespace.py` -- `tcn2ss`/`ss2tcn` (careful: `order='F'` reshapes, to match MATLAB column-major semantics) and `analyze_state_space` (z-score, pairwise/Euclidean/Mahalanobis distance, RSA, PCA). Also the rest of `libss` (`tnc2ss`, `tcn2tcn`, `tntr2tnc`, `psth2ss`, `analyze_state_space_trials`, `analyze_state_space_orig`, `analyze_state_space_tnc`, `TrialBuffer`/`init_trial_buffer`/`append_tn`, `WelfordAccumulator`/`init_welford_accumulator`/`inc_update_tnc`, `cluster_psths`) -- ported ahead of a confirmed real caller, see the `libss` Scope entry below for why and for what's NOT yet validated. `analyze_state_space_orig` is a thin wrapper around `analyze_state_space` itself (confirmed exact numeric equivalence for every field the predecessor actually computes -- see its own docstring). `analyze_state_space_tnc` is now a real, standalone port, NOT a wrapper -- an earlier wrapper version got `pca_explained` right but `rdm`/`pairwise_dist` wrong; see the `libss` Scope entry below for the real-MATLAB-comparison story. `append_tn`/`inc_update_tnc` replace real MATLAB's script-global `gPopRsp` accumulator (`global gPopRsp`) with explicit `TrialBuffer`/`WelfordAccumulator` dataclasses threaded through each call, same "no ambient MATLAB globals" treatment as `gP.cmap` elsewhere in this port. `cluster_psths` (PCA + k-means population clustering, port of `libtimeseries/cluster_psths.m` despite living here -- matches that file's own "See also analyze_state_space, psth2ss, TCN2ss, ss2TCN" cross-reference) is scoped to what its one real caller (`demo_analyse_state_space.m`'s final cell, via `plot_neuron_psths`) actually exercises: `dimred='pca'`, `cluster_methods='kmeans'` (real MATLAB `return`s right after this section when set, making the hierarchical-tree/t-SNE tail genuinely dead code for every real call found) -- see its own docstring for the full exclusion list and why real-MATLAB parity for this one specific function couldn't be checked this round. All of `cluster_psths`'/`demo_analyse_state_space.py`'s `imagesc`-equivalent heatmaps (population response, RDM, reconstructed data, PCA `|coef|`) use `colors.get_parula_cmap()`, not a matplotlib built-in -- caught via direct user review against the artifact (an early draft used `cmap="viridis"` for these, a real, visible color-scheme mismatch against real MATLAB's default `imagesc` colormap), same fidelity requirement `image_continuous_array` already enforces elsewhere in this project.
 - `plotting.py` -- `plot_raster_image` + `plot_psma_md` (nNeuron==1), `plot_mxmygrp_tr` + `plot_two_neuron_trajectory` (nNeuron==2), `plot3_tcn` (nNeuron>2, PCA trajectory). Also `plot_tcn` (2D predecessor of `plot3_tcn` -- real MATLAB's own doc comment says "Please use plot3_TCN instead"), and the trajectory-animation family:
@@ -333,7 +340,7 @@ design decisions.
   `'patch'` modes; `'patch'` mirrors the shaded-region pattern
   `plot_timecourse.py:plot_psma` already uses for SEM shading),
   `plot_xygrp`, `plot_xmygrp`, `plot_xyerr`, `plot_xmyerr`.
-- See `tests/test_population_plots.py`/`demo/demo_population_functions.py`/
+- See `tests/libpopulation/test_population_plots.py`/`demo/demo_population_functions.py`/
   `demo/demo_population_analysis_framework.py`'s `main_plotting_cells` for validation.
 
 ## Data conventions (read before writing new code against this)
@@ -374,7 +381,7 @@ design decisions.
   narrow branch not worth the Statistics-Toolbox-parity effort yet), `test_timediff` (3-way `anovan`,
   `p2` stays `NaN` so `plot_psma`'s p-value-text branch never fires either), `roc` (`auROC`), and
   Benjamini-Hochberg FDR correction (`fdr_bh`). **Not yet validated against a real MATLAB fixture** --
-  covered only by `tests/test_avggrp_test_diff.py`'s synthetic-data structural/known-ground-truth
+  covered only by `tests/libtimeseries/test_avggrp_test_diff.py`'s synthetic-data structural/known-ground-truth
   tests (a real injected group difference is detected; identical groups mostly aren't) -- the planned
   real-MATLAB comparison round was interrupted mid-session by the MATLAB MCP engine becoming
   unresponsive (an external tool outage, not a code issue) and hasn't been completed yet. Treat this
@@ -549,7 +556,7 @@ design decisions.
   all in `libbigtable/population_data.py`) is **now partially ported**,
   validated against real data (`Z:\km_lab\libkm\demo\<mid>\{exp_params,beh}.dat`,
   10 mice, the exact config `demo_population_analysis_framework.m` itself
-  uses -- see `tests/test_bigtable.py`). Scoped to what that real data and
+  uses -- see `tests/libbigtable/test_bigtable.py`). Scoped to what that real data and
   demo exercise; a lot of the ~36-file `libbigtable` category is legacy or
   dead code, but not all of it -- a follow-up real-caller search across
   `Z:\km_lab\km_internal\` (not just `libkm` itself) corrected several
@@ -888,7 +895,7 @@ design decisions.
   `StateSpaceResult` would have silently fabricated values for fields
   that don't exist in real MATLAB) rather than delegating. All of
   `psth2ss`/`analyze_state_space_orig`/`analyze_state_space_tnc` are now
-  covered by `tests/test_statespace_libss.py` (gated behind a
+  covered by `tests/libss/test_statespace_libss.py` (gated behind a
   `Y:\NeuRLab\Analysis\` availability skip, same pattern as
   `test_bigtable.py`'s `requires_demo_data`) -- shapes, corner values,
   and sums/means all matched exactly against the live MATLAB run.
@@ -924,7 +931,7 @@ design decisions.
   written, `psth2ss(avg_psths)`, remains uncorrected/unconfirmed -- see
   below -- but the intended-call substitution's shapes match real
   MATLAB's `psth2ss(pop_psths)` exactly: `[1201, 10]`/`[1201, 1, 10]`).
-  Locked in as `tests/test_statespace_libss.py`'s
+  Locked in as `tests/libss/test_statespace_libss.py`'s
   `test_plot_neuron_psths_matches_matlab`/`test_cluster_psths_matches_matlab_clustering`/
   `test_psth2ss_pop_psths_matches_matlab` (gated behind a
   `requires_probe_recording_data` skip marker). `cluster_psths` itself
@@ -1146,7 +1153,7 @@ but worth knowing before touching `population_data.py`):
   N=20). Found via a real, previously-undetected discrepancy in a
   `pop_DASensor_ramping.py` scatter legend (N=10, r=0.64: MATLAB
   p=0.054, this port's old p=0.048) -- `corr_n` itself had almost no
-  direct numeric test coverage before this (`tests/test_population_plots.py`
+  direct numeric test coverage before this (`tests/libpopulation/test_population_plots.py`
   only checked N-counting, not p-values), and every existing fixture
   that indirectly exercises it (`plot_scatter`/`plotsqscatter` numeric
   tests) happened to use large-enough N that the gap was invisible.
@@ -1291,7 +1298,7 @@ explicitly:
 
 ## Testing / MATLAB parity
 
-`tests/test_statespace_libss.py` validates `psth2ss`/`analyze_state_space_orig`/
+`tests/libss/test_statespace_libss.py` validates `psth2ss`/`analyze_state_space_orig`/
 `analyze_state_space_tnc` against a live MATLAB run of `libss/demo_analyse_state_space.m`'s
 own real workflow (Motion Parallax fixation psths from `Y:\NeuRLab\Analysis\`,
 2 subjects) via the MATLAB MCP tool -- not a synthetic fixture like the rest of
@@ -1302,7 +1309,7 @@ bug this caught). Gated behind a `requires_motion_parallax_data` skip marker
 in case `Y:\` isn't reachable in some environment, same pattern as
 `test_bigtable.py`'s `requires_demo_data`.
 
-`tests/test_vs_matlab.py` cross-checks the compute pipeline (alignment, rate,
+`tests/libtimeseries/test_vs_matlab.py` cross-checks the compute pipeline (alignment, rate,
 group averaging, `TCN2ss`/`ss2TCN`, `analyze_state_space` including PCA)
 against real MATLAB output, using fixtures in `tests/fixtures/*.mat`
 generated from `Z:\km_lab\libkm` via the MATLAB MCP tools on synthetic data
@@ -1332,7 +1339,7 @@ return value to `assert_allclose` against MATLAB's graphics-handle-based
 equivalent -- and was instead validated visually against real MATLAB output
 (see `demo/`'s MATLAB-vs-Python comparison).
 
-`tests/test_psth_io.py` (`psth_io.py`'s tests) lives in its own file rather
+`tests/libtimeseries/test_psth_io.py` (`psth_io.py`'s tests) lives in its own file rather
 than `test_vs_matlab.py` since it mixes pure-Python round-trip tests with
 one MATLAB-fixture-based batch (`ref_psth_saved_by_matlab.mat`, saved by
 the real `asave_psth.m`) -- the module's docstring explains why the
@@ -1340,7 +1347,7 @@ the real `asave_psth.m`) -- the module's docstring explains why the
 was verified manually via the MATLAB MCP tool instead of being automated:
 there's no live MATLAB engine wired into the pytest run.
 
-`tests/test_bigtable.py` (`libbigtable/population_data.py`'s tests) checks
+`tests/libbigtable/test_bigtable.py` (`libbigtable/population_data.py`'s tests) checks
 `load_population_data` against real data (`Z:\km_lab\libkm\demo\<mid>\
 {exp_params,beh,fr_norm}.dat`, 10 mice, `ref_bigtable_population.mat`).
 Worth knowing if this fixture is ever regenerated: the first fixture
@@ -1364,7 +1371,7 @@ real MATLAB in both directions (`ref_bigtable_py_roundtrip.mat`: Python
 `read_cell_data_key` reads back) -- same
 verified-both-directions pattern as `psth_io.py`'s persistence tests.
 
-`tests/test_bigtable_tuning_curves.py` (`libbigtable/tuning_curves.py`'s
+`tests/libbigtable/test_bigtable_tuning_curves.py` (`libbigtable/tuning_curves.py`'s
 tests, kept separate from `test_bigtable.py` matching the module split)
 checks `load_tuning_curves_5key` against real per-unit `.mat` data
 (`Z:\UchidaLab_repos\HyungGoo\Analysis\27\trial_data\`, mouse 27,
@@ -1387,7 +1394,7 @@ scripts share the calling workspace, the fixture could still be captured
 by letting the crash happen and reading `TCunitkey`/`cTC` back out of the
 workspace afterward, rather than needing to avoid the crash entirely.
 
-`tests/test_bigtable_tabular_dataset.py` (`libbigtable/tabular_dataset.py`'s
+`tests/libbigtable/test_bigtable_tabular_dataset.py` (`libbigtable/tabular_dataset.py`'s
 tests) checks `load_tabular_dataset_info`/`get_datanames`/`get_datanames_col`
 against two real, messy lab spreadsheet exports (`ref_tabular_dataset_daramping.mat`:
 row-oriented, `Z:\UchidaLab_repos\HyungGoo\BatchFiles\training_record_batch -
@@ -1405,7 +1412,7 @@ test asserts on the *exact* dataname list (matched byte-for-byte against
 MATLAB's own printed order), not just the count or set of datanames,
 which a looser assertion would have let slip through.
 
-`tests/test_population.py` also covers the `adjust_x_anyway`/
+`tests/libtimeseries/test_population.py` also covers the `adjust_x_anyway`/
 `combine_psth_trials`/`is_sk_member`/`is_uk_member`/`cell2psths`/
 `plot_multiple_psths`/`plot_mpsths_foreach`/`plot_combined_psth_raws`
 round added to `population.py`. `combine_psth_trials` needed its own
@@ -1431,7 +1438,7 @@ load the real (buggy) MATLAB reference
 (`ref_population_adjust_x_anyway.mat`) as a regression guard confirming
 the bug's specific symptom (ms-scaled `x`) is what was actually observed,
 not just theorized. `is_sk_member`/`is_uk_member` (tested in
-`tests/test_population_plots.py`, since they now live in
+`tests/libpopulation/test_population_plots.py`, since they now live in
 `libpopulation/grouping.py`) use `ref_population_sk_uk_member.mat`.
 
 `filter_psth`/`plot_mpsths_table` (also in `test_population.py`, added
@@ -1450,18 +1457,18 @@ later `bool_array & bool_array` with a `TypeError` the moment a filter
 call happens to have zero matches. Fixed by passing `dtype=bool`
 explicitly rather than relying on inference.
 
-`tests/test_bigtable.py` also covers `extract_unit_info` (real fixture,
+`tests/libbigtable/test_bigtable.py` also covers `extract_unit_info` (real fixture,
 `ref_extract_unit_info.mat` -- see "Known deviations" above for why this
 function exists and what it fixed) and `transfer_beh_to_neurons`
 (synthetic, hand-verified -- a straightforward row-copy operation with no
 numerically interesting edge cases beyond the NaN-is-truthy-in-`any()`
 quirk its own docstring already documents and its test exercises
-directly). `tests/test_bigtable_tuning_curves.py` also covers
+directly). `tests/libbigtable/test_bigtable_tuning_curves.py` also covers
 `match_neuron_5key` (synthetic, hand-verified -- deterministic
 set-union/pad logic that direct computation already checks as rigorously
 as a MATLAB fixture would, though also confirmed structurally sound
 against real data via the `pop_DA_GCaMP_ramping.py` run below).
-`tests/test_libutil_fullfact_vararg.py` checks `fullfact_vararg` against
+`tests/libutil/test_libutil_fullfact_vararg.py` checks `fullfact_vararg` against
 real MATLAB output for both the 1-multi-element-arg and
 2-multi-element-arg cases, asserting the exact row order (not just the
 row set) since getting MATLAB's first-argument-varies-fastest convention
@@ -1487,7 +1494,7 @@ the case that breaks -- the real tabular dataset's registered subjects
 subject id. Fixed by using plain dicts (`mid -> value`) instead of
 fixed-size arrays, which need no upper bound at all.
 
-`tests/test_population_plots.py` (`libpopulation`'s tests) checks Group A
+`tests/libpopulation/test_population_plots.py` (`libpopulation`'s tests) checks Group A
 (`plotting.py`) and Group B (`xy_plots.py`) numeric outputs (r/p/N/slope/
 intercept, `grp_means`/`grp_sem`, `pDiff`/`pPair`, `mc_sig`) against two
 MATLAB fixtures: `ref_population_synthetic_output.mat`
@@ -1519,7 +1526,7 @@ when the underlying numbers are identical -- always re-verify with a
 direct fixture-based numeric assertion (as here) rather than trusting a
 visual impression alone when the two look different at a glance.
 
-`tests/test_libutil_drawrefs.py` covers the three `draw_refs.m`/ytick
+`tests/libutil/test_libutil_drawrefs.py` covers the three `draw_refs.m`/ytick
 fidelity fixes found during the `libutil` scoping round (see the "Scope"
 bullet above): `plot_raster_array`'s `x=0`/`y=n_trial` reference lines,
 `plot_histgrp`'s short-range integer y-ticks, and `plot_timecourse`'s psma
@@ -1622,7 +1629,7 @@ right after the call is it.
 `main_plotting_cells` (that MATLAB demo's "task parameters and
 behaviors"/"neural responses" `plot_bargrp`/`plot_scatter`/`plotsqscatter`/
 `plot_barpair` cells, now that `libpopulation` is ported too -- numeric
-parity for these exact calls is in `tests/test_population_plots.py`'s
+parity for these exact calls is in `tests/libpopulation/test_population_plots.py`'s
 `*_real_data_matches_matlab` tests), and `main_save_load_roundtrip` (a
 `save_results`/`read_cell_data_key` round-trip). Writes
 `demo/output/py_bt_*.png`.
@@ -1631,7 +1638,7 @@ parity for these exact calls is in `tests/test_population_plots.py`'s
 (synthetic data), covering the rest of the Group A/B functions not
 exercised by `demo_population_analysis_framework.py`'s real-`aPD` cells (histograms, paired
 bar plots, xy/line plots). Loads the exact same seeded (`rng(0)`) input
-arrays `tests/test_population_plots.py` validates against, from
+arrays `tests/libpopulation/test_population_plots.py` validates against, from
 `tests/fixtures/ref_population_synthetic_input.mat`, so the Python and
 MATLAB reference renders are guaranteed to use identical data. Writes
 `demo/output/py_pf_*.png`. To regenerate the `matlab_pf_*.png`/
@@ -1661,7 +1668,7 @@ scaffolding):
    230-"neuron" PCA that only surfaced downstream, in the
    dimensionality-reduction cell, as a shape-mismatch crash against the
    real 115-neuron data. Requires read access to `Y:\NeuRLab\Analysis\`,
-   same as `tests/test_statespace_libss.py`.
+   same as `tests/libss/test_statespace_libss.py`.
 2. A standalone synthetic sine/cosine dataset (real lines ~70-89,
    unrelated to Motion Parallax data), exercising `plot_timecourse_md`
    (already ported/validated elsewhere) on a synthetic 200-"neuron"
@@ -1686,7 +1693,7 @@ scaffolding):
    source; a re-run confirmed exact numeric parity throughout
    (`avg_psths.rate_rsp` shape/values/sum, `cluster_psths`'s k-means
    *grouping* matching real MATLAB's `cid_kmeans` exactly modulo
-   arbitrary label numbering) -- see `tests/test_statespace_libss.py`.
+   arbitrary label numbering) -- see `tests/libss/test_statespace_libss.py`.
    Also corrects a second, separate real-script issue, still present in
    the fixed MATLAB source: MATLAB's own final line,
    `[ss_rsp rspTCN cF] = psth2ss(avg_psths)`, passes the single

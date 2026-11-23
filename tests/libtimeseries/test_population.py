@@ -45,7 +45,7 @@ from libtimeseries.population import (
     str2unitkey5,
 )
 
-FIXDIR = Path(__file__).parent / "fixtures"
+FIXDIR = Path(__file__).parent.parent / "fixtures"
 GCAMP_PATH = r"Z:\km_lab\libkm\libtimeseries\GCaMP_TrialOn.mat"
 
 

@@ -26,7 +26,7 @@ from libtimeseries.psth_io import (
 )
 from libtimeseries.rate import compute_rate
 
-FIXDIR = Path(__file__).parent / "fixtures"
+FIXDIR = Path(__file__).parent.parent / "fixtures"
 
 
 def _make_psth(seed=0, grp=(1.0, 2.0, 1.0, 2.0, 1.0)):

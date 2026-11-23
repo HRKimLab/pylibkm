@@ -24,7 +24,7 @@ ROOT = Path(__file__).parent
 OUTDIR = ROOT / "output"
 OUTDIR.mkdir(exist_ok=True)
 
-DEMO_ROOT = r"Z:\km_lab\libkm\demo"
+DEMO_ROOT = r"Z:\km_lab\libkm\demo\result"
 
 MON_OF_INTEREST = [159, 209, 210, 211, 213, 214, 215, 217, 218, 219]
 
@@ -66,7 +66,7 @@ def main_load_population_data():
     """Mirrors demo_population_analysis_framework.m's load step: register
     exp_params.dat/beh.dat/fr_norm.dat across 10 mice, build the big aPD
     table. Same config that was verified against real MATLAB output in
-    tests/test_bigtable.py."""
+    tests/libbigtable/test_bigtable.py."""
     session_of_interest = [list(range(1, 101))] * len(MON_OF_INTEREST)
     with warnings.catch_warnings():
         # real demo data has genuine duplicate-key rows (re-analysis
@@ -99,7 +99,7 @@ def main_plotting_cells(pop: PopulationData):
     """Mirrors demo_population_analysis_framework.m's "task parameters and
     behaviors"/"neural responses" plotting cells against the real aPD from
     main_load_population_data(). Numeric parity for these exact calls is
-    checked in tests/test_population_plots.py (the *_real_data_matches_matlab
+    checked in tests/libpopulation/test_population_plots.py (the *_real_data_matches_matlab
     tests); this is the paired visual comparison."""
     col = pop.col
     apd = pop.apd

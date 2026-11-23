@@ -27,7 +27,7 @@ import matplotlib.pyplot as plt
 from libpopulation.plotting import plot_histgrp
 from libtimeseries.plot_timecourse import plot_raster_array, plot_timecourse
 
-FIXDIR = Path(__file__).parent / "fixtures"
+FIXDIR = Path(__file__).parent.parent / "fixtures"
 
 
 @pytest.fixture(autouse=True)

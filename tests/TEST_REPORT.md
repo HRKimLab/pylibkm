@@ -1,6 +1,6 @@
 # pylibkm test report: MATLAB-parity testing
 
-Updated 2026-07-20. Covers `tests/test_vs_matlab.py` as of the current
+Updated 2026-07-20. Covers `tests/libtimeseries/test_vs_matlab.py` as of the current
 working tree (52 tests, 52 passing) plus the visual comparison in `demo/`.
 
 ## Methodology

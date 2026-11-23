@@ -42,7 +42,7 @@ from scipy.io import loadmat
 from libbigtable.population_data import PopulationData
 from libbigtable.tuning_curves import TuningCurveData, TuningCurveSpec, load_tuning_curves_5key, match_neuron_5key
 
-FIXDIR = Path(__file__).parent / "fixtures"
+FIXDIR = Path(__file__).parent.parent / "fixtures"
 TRIAL_DATA_ROOT = r"Z:\UchidaLab_repos\HyungGoo\Analysis"
 
 

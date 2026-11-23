@@ -40,7 +40,7 @@ from libpopulation.stats import corr_n, orthogonal_regress
 from libpopulation.stats import test_same_dist as _test_same_dist
 from libpopulation.xy_plots import plot_xmyerr, plot_xyerr
 
-FIXDIR = Path(__file__).parent / "fixtures"
+FIXDIR = Path(__file__).parent.parent / "fixtures"
 
 
 @pytest.fixture(scope="module")

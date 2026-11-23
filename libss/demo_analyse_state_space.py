@@ -5,7 +5,7 @@
    (real lines 1-59): the real Motion Parallax data-loading and
    state-space-analysis workflow. First real caller found for
    psth2ss/analyze_state_space_orig/analyze_state_space_tnc (see
-   CLAUDE.md's libss Scope entry) -- tests/test_statespace_libss.py
+   CLAUDE.md's libss Scope entry) -- tests/libss/test_statespace_libss.py
    validates those three numerically against a live MATLAB run of this
    exact script; this demo is the paired visual comparison.
 2. `main_synthetic_sine_wave` (real lines ~61-88): a standalone synthetic
@@ -23,7 +23,7 @@
    `plot_neuron_psths`/`cluster_psths` real MATLAB call used to crash
    (a real, pre-existing `nanstd`/`compute_avggrp.m` bug) until the user
    fixed it in the real MATLAB source -- now validated exactly, same as
-   cell 1 (see `tests/test_statespace_libss.py`).
+   cell 1 (see `tests/libss/test_statespace_libss.py`).
 
 Requires read access to Y:\\NeuRLab\\Analysis\\100001\\ and \\100002\\ (Motion
 Parallax) and Z:\\km_lab\\libkm\\libtimeseries\\probe_recording_sample.mat --
@@ -331,7 +331,7 @@ def main_probe_recording():
     directly in the real MATLAB source, and a re-run afterward validated
     `plot_neuron_psths`/`cluster_psths` exactly (shapes, corner values,
     sums, and `cluster_psths`'s k-means *grouping* all matching -- see
-    `tests/test_statespace_libss.py`).
+    `tests/libss/test_statespace_libss.py`).
 
     Real MATLAB's own final line, `[ss_rsp rspTCN cF] = psth2ss(avg_psths)`,
     still passes `avg_psths` -- a single combined-population `Psth` struct

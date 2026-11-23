@@ -3,7 +3,7 @@
 Uses the same synthetic data the MATLAB demo generates (rng(0)-seeded --
 the original isn't seeded), loaded from
 tests/fixtures/ref_population_synthetic_input.mat (the exact same fixture
-tests/test_population_plots.py validates against, generated via the
+tests/libpopulation/test_population_plots.py validates against, generated via the
 MATLAB MCP tool) so the Python and MATLAB reference renders below are
 guaranteed to use identical inputs, not just the same generating code.
 

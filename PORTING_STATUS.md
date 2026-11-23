@@ -1,0 +1,266 @@
+# pylibkm porting status
+
+Porting status of the MATLAB toolbox `libkm` (`Z:\km_lab\libkm`) folders `libtimeseries`,
+`libpopulation` and `libbigtable`. Only functions marked **Full (1:1)** can be relied on to
+behave like the MATLAB original in every option. Detailed reasoning for each scope decision
+and every intentional deviation from MATLAB is in `CLAUDE.md` ("Scope" and "Known deviations").
+
+**Porting** column:
+- **Full (1:1)** -- every option/branch of the MATLAB function is ported.
+- **Partial** -- ported, but some options/branches are missing (listed in the notes column).
+  Requesting a missing option raises `NotImplementedError` or is documented in `CLAUDE.md`.
+- **Not ported** -- no Python equivalent yet; the notes name a real lab script that calls it.
+- **Not ported (unused/legacy)** -- intentionally skipped: superseded, stub, or no real caller.
+- **Demo script** -- MATLAB demo, not library code.
+
+**Tested by** column: the test files (`tests/<lib>/`) and demo scripts that call the Python
+function. Tests compare against real MATLAB output unless the test's docstring says the check
+is synthetic; demos are compared visually against MATLAB figures. "none" means no test or demo
+calls the function by name, although it may still run inside a tested caller (for example
+`image_continuous_array` inside `plot_timecourse`).
+
+Caller lists were found by a text search of `Z:\km_lab\libkm` and `Z:\km_lab\km_internal`.
+
+## 1. Summary
+
+| Folder | MATLAB files | Full (1:1) | Partial | Not ported | Not ported (unused/legacy) | Demo script |
+|---|---|---|---|---|---|---|
+| [libtimeseries](#2-libtimeseries-123-matlab-files) | 123 | 37 | 19 | 37 | 29 | 1 |
+| [libpopulation](#3-libpopulation-59-matlab-files) | 59 | 11 | 9 | 8 | 29 | 2 |
+| [libbigtable](#4-libbigtable-38-matlab-files) | 38 | 11 | 3 | 13 | 10 | 1 |
+| **Total** | **220** | **59** | **31** | **58** | **68** | **4** |
+
+## 2. libtimeseries (123 MATLAB files)
+
+| MATLAB function | Python function | Porting | Missing parts / notes | Tested by |
+|---|---|---|---|---|
+| `adjust_grp_markers` | -- | Not ported (unused/legacy) | no callers | -- |
+| `adjust_psth_range` | `libtimeseries/population.py`: `adjust_psth_range` | Full (1:1) | population.py | `tests/libtimeseries/test_population.py` |
+| `append_psth` | -- | Not ported | wrapper of save_psth append; caller analyze_vstim_loclatency.m | -- |
+| `array2ts` | -- | Not ported (unused/legacy) | no callers | -- |
+| `asave_psth` | `libtimeseries/psth_io.py`: `save_psth` | Full (1:1) | psth_io.save_psth | `demo/demo_timecourse_data_analysis.py`<br>`tests/libtimeseries/test_psth_io.py` |
+| `cat_tpsths` | -- | Not ported | caller pop_DARamping_rev1.m | -- |
+| `cell2psths` | `libtimeseries/population.py`: `cell2psths` | Full (1:1) | population.py | `tests/libtimeseries/test_population.py` |
+| `cluster_psths` | `libtimeseries/statespace.py`: `cluster_psths` | Partial | libss statespace.py; pca+kmeans only | `libss/demo_analyse_state_space.py`<br>`tests/libss/test_statespace_libss.py` |
+| `color_legend` | -- | Not ported | used by plot_psma.m legend colouring | -- |
+| `combine_matfile` | -- | Not ported | caller pop_DARampingSU.m | -- |
+| `combine_psth_trials` | `libtimeseries/population.py`: `combine_psth_trials` | Partial | population.py; subset used by real callers | `tests/libtimeseries/test_population.py` |
+| `combine_psths` | -- | Not ported (unused/legacy) | duplicate of combine_matfile, no callers | -- |
+| `compute_avggrp` | `libtimeseries/avggrp.py`: `compute_avggrp` | Partial | avggrp.py; no anova_rm/test_timediff/ROC/FDR | `tests/libtimeseries/test_avggrp_test_diff.py`<br>`tests/libtimeseries/test_psth_io.py`<br>`tests/libtimeseries/test_vs_matlab.py` |
+| `compute_avggrpMD` | -- | Not ported (unused/legacy) | superseded by compute_avggrpTNC | -- |
+| `compute_avggrpTCN` | -- | Not ported (unused/legacy) | superseded by compute_avggrpTNC | -- |
+| `compute_avggrpTNC` | `libtimeseries/avggrp.py`: `compute_avggrp_tnc` | Partial | avggrp.compute_avggrp_tnc; no stats | `tests/libtimeseries/test_vs_matlab.py` |
+| `compute_events_on_psth` | `libtimeseries/plot_timecourse.py`: `compute_events_on_psth` | Full (1:1) | plot_timecourse.py | `tests/libtimeseries/test_vs_matlab.py` |
+| `compute_hist` | -- | Not ported (unused/legacy) | no callers | -- |
+| `compute_psth` | `libtimeseries/rate.py`: `compute_psth` | Full (1:1) | rate.py | `tests/libtimeseries/test_vs_matlab.py` |
+| `compute_rate` | `libtimeseries/rate.py`: `compute_rate` | Full (1:1) | rate.py | `tests/libtimeseries/test_psth_io.py`<br>`tests/libtimeseries/test_vs_matlab.py` |
+| `compute_rateMD` | `libtimeseries/rate.py`: `compute_rate_md` | Partial | rate.compute_rate_md; stream only | `tests/libtimeseries/test_vs_matlab.py` |
+| `concatenate_tpsth` | -- | Not ported (unused/legacy) | stub | -- |
+| `conv2rate` | `libtimeseries/rate.py`: `conv2rate` | Full (1:1) | plot_timecourse.py | `demo/demo_timecourse_data_analysis.py`<br>`tests/libtimeseries/test_vs_matlab.py` |
+| `demo_neural_data_analysis_data_prep` | -- | Demo script |  | -- |
+| `demo_timecourse_data_analysis` | `demo/demo_timecourse_data_analysis.py` | Partial | Parts 3-4 not ported | -- |
+| `draw_errorbar` | `libpopulation/xy_plots.py`: `draw_errorbar` | Partial | libpopulation/xy_plots.py; no 'patch_tp' | none (may run inside a tested caller) |
+| `errorbar_line` | `libpopulation/xy_plots.py`: `draw_errorbar` | Partial | line mode of draw_errorbar; standalone use not covered | none (may run inside a tested caller) |
+| `errorbar_patch_opaque` | `libpopulation/xy_plots.py`: `draw_errorbar` | Full (1:1) | patch mode of draw_errorbar | none (may run inside a tested caller) |
+| `errorbar_patch_transparent` | -- | Not ported | patch_tp mode of draw_errorbar | -- |
+| `eval_psths` | -- | Not ported | caller pop_DARamping_rev1.m | -- |
+| `filter_psth` | `libtimeseries/population.py`: `filter_psth` | Full (1:1) | population.py | `tests/libtimeseries/test_population.py` |
+| `filter_psth_by_cond` | -- | Not ported | caller pop_VTA_SUs.m | -- |
+| `filter_psth_by_n` | -- | Not ported | caller demo_analyse_state_space.m (only n_grp>=10 inlined) | -- |
+| `filter_psth_group` | -- | Not ported | caller demo_population_analysis_framework.m | -- |
+| `filter_psth_trials` | -- | Not ported (unused/legacy) | no callers | -- |
+| `fit_psth` | -- | Not ported | caller pop_DA_GCaMP_ramping.m | -- |
+| `generate_axis` | `libtimeseries/plot_timecourse.py`: `plot_timecourse` | Full (1:1) | folded into plot_timecourse | `demo/demo_timecourse_data_analysis.py`<br>`tests/libpopulation/test_population_plots.py`<br>`tests/libutil/test_libutil_drawrefs.py` |
+| `get_mpsths_events` | `libtimeseries/population.py`: `get_mpsths_events` | Full (1:1) | population.py | `tests/libtimeseries/test_population.py` |
+| `get_plot_range` | `libtimeseries/plot_timecourse.py`: `get_plot_range` | Full (1:1) | plot_timecourse.py | `tests/libtimeseries/test_vs_matlab.py` |
+| `grp_psth_structs` | -- | Not ported | needed by plot_mpsth_xgrp | -- |
+| `homogenize_psths` | `libtimeseries/population.py`: `homogenize_psths` | Partial | population.py; no use_subgrp_psths | `tests/libtimeseries/test_population.py` |
+| `homogenize_psths_grp` | -- | Not ported (unused/legacy) | no callers | -- |
+| `homogenize_psths_x` | -- | Not ported | caller pop_DARampingSU.m | -- |
+| `image_continuous_array` | `libtimeseries/plot_timecourse.py`: `image_continuous_array` | Full (1:1) | plot_timecourse.py | none (may run inside a tested caller) |
+| `load_all_psths` | `libtimeseries/psth_io.py`: `load_all_psths` | Partial | psth_io.py; no repo arg, no dataname_torun/bLoaded outputs | none (may run inside a tested caller) |
+| `load_psth_files` | -- | Not ported | lab-network paths | -- |
+| `load_psth_fpaths` | `libtimeseries/psth_io.py`: `load_psth_fpaths` | Full (1:1) | psth_io.py | `libss/demo_analyse_state_space.py`<br>`tests/libss/test_statespace_libss.py`<br>`tests/libtimeseries/test_psth_io.py` |
+| `mark_group_on_plot` | `libtimeseries/plot_timecourse.py`: `mark_group_on_plot` | Partial | simplified overlay axes | none (may run inside a tested caller) |
+| `modify_psth` | `libtimeseries/population.py`: `adjust_psth_range` | Partial | only adjust_x op (inside adjust_psth_range) | `tests/libtimeseries/test_population.py` |
+| `mpsths2rate` | `libtimeseries/psth2rate.py`: `mpsths2rate` | Full (1:1) | psth2rate.py | none (may run inside a tested caller) |
+| `nullify_psth` | -- | Not ported | used by cat_tpsths | -- |
+| `plot_combined_psth_raws` | `libtimeseries/population.py`: `plot_combined_psth_raws` | Full (1:1) | population.py | `tests/libtimeseries/test_population.py` |
+| `plot_continuous_array` | `libtimeseries/population.py`: `plot_continuous_array` | Full (1:1) | population.py | none (may run inside a tested caller) |
+| `plot_event_on_psth_table` | `libtimeseries/plot_timecourse.py`: `plot_events_on_psth` | Full (1:1) | merged into plot_events_on_psth | none (may run inside a tested caller) |
+| `plot_events` | -- | Not ported | caller plot_closed_loop_stimulation.m | -- |
+| `plot_events_on_psth` | `libtimeseries/plot_timecourse.py`: `plot_events_on_psth` | Full (1:1) | plot_timecourse.py | none (may run inside a tested caller) |
+| `plot_events_on_raster` | `libtimeseries/plot_timecourse.py`: `plot_events_on_raster` | Full (1:1) | plot_timecourse.py | none (may run inside a tested caller) |
+| `plot_field_potential` | -- | Not ported | caller copy_spike_data.m | -- |
+| `plot_line_events_on_raster` | `libtimeseries/plot_timecourse.py`: `plot_events_on_raster` | Full (1:1) | plot_events_on_raster | none (may run inside a tested caller) |
+| `plot_linesep` | -- | Not ported | plot_timecourse line_sep option | -- |
+| `plot_mpsth_xgrp` | -- | Not ported | caller pop_JAWS_test.m | -- |
+| `plot_mpsth_xneuron` | `libtimeseries/population.py`: `plot_mpsth_xneuron` | Partial | population.py; plot_type='psth' only | `demo/demo_timecourse_data_analysis.py` |
+| `plot_mpsth_xneuron_trials` | -- | Not ported | caller pop_DA_Uncertainty_v2.m | -- |
+| `plot_mpsth_xsubject` | -- | Not ported (unused/legacy) | no callers | -- |
+| `plot_mpsths` | `libtimeseries/population.py`: `plot_mpsths` | Full (1:1) | population.py | `demo/demo_timecourse_data_analysis.py` |
+| `plot_mpsths_foreach` | `libtimeseries/population.py`: `plot_mpsths_foreach` | Full (1:1) | population.py | `tests/libtimeseries/test_population.py` |
+| `plot_mpsths_old` | -- | Not ported (unused/legacy) | superseded | -- |
+| `plot_mpsths_table` | `libtimeseries/population.py`: `plot_mpsths_table` | Full (1:1) | population.py | `tests/libtimeseries/test_population.py` |
+| `plot_mtimecourses` | `libtimeseries/plot_timecourse.py`: `plot_mtimecourses` | Partial | plot_timecourse.py; no xdist/n_per_plot>1 | none (may run inside a tested caller) |
+| `plot_multiple_psths` | `libtimeseries/population.py`: `plot_multiple_psths` | Full (1:1) | population.py | `tests/libtimeseries/test_population.py` |
+| `plot_neuron_psths` | `libtimeseries/plot_timecourse.py`: `plot_neuron_psths` | Partial | plot_timecourse.py | `libss/demo_analyse_state_space.py`<br>`tests/libss/test_statespace_libss.py` |
+| `plot_psma` | `libtimeseries/plot_timecourse.py`: `plot_psma` | Full (1:1) | plot_timecourse.py | `demo/demo_timecourse_data_analysis.py`<br>`tests/libtimeseries/test_avggrp_test_diff.py` |
+| `plot_psma_backup` | -- | Not ported (unused/legacy) | backup copy | -- |
+| `plot_psth` | -- | Not ported (unused/legacy) | no callers | -- |
+| `plot_psth_xcorr` | -- | Not ported | caller pop_DARamping_rev1.m | -- |
+| `plot_raster_array` | `libtimeseries/plot_timecourse.py`: `plot_raster_array` | Full (1:1) | plot_timecourse.py | `tests/libutil/test_libutil_drawrefs.py` |
+| `plot_session_timecourse` | -- | Not ported (unused/legacy) | only deprecated caller | -- |
+| `plot_timecourse` | `libtimeseries/plot_timecourse.py`: `plot_timecourse` | Partial | plot_timecourse.py; no stream_2D/hist/lick/use_this_psth/FDR | `demo/demo_timecourse_data_analysis.py`<br>`tests/libpopulation/test_population_plots.py`<br>`tests/libutil/test_libutil_drawrefs.py` |
+| `plot_timecourseMD` | `libtimeseries/timecourse.py`: `plot_timecourse_md` | Partial | timecourse.plot_timecourse_md; stream only | `libss/demo_analyse_state_space.py` |
+| `plot_tuningfunc` | -- | Not ported (unused/legacy) | no callers | -- |
+| `plotraster_array` | -- | Not ported (unused/legacy) | no callers (plot_raster_array.m is the live one) | -- |
+| `print_psths_info` | -- | Not ported | console printout; used by combine_matfile | -- |
+| `print_psths_loading_info` | -- | Not ported (unused/legacy) | console-only | -- |
+| `psth2pd` | -- | Not ported (unused/legacy) | no callers | -- |
+| `psth2pdcol` | -- | Not ported (unused/legacy) | no callers | -- |
+| `psth2pdidx` | -- | Not ported (unused/legacy) | only used by dead psth2pdcol | -- |
+| `psth2rate` | `libtimeseries/psth2rate.py`: `psth2rate` | Partial | psth2rate.py; no peaktime/peak/dy/sum modes, no trial_rate output | none (may run inside a tested caller) |
+| `psth2time` | `libtimeseries/psth2rate.py`: `psth2time` | Partial | psth2rate.py; no cell-array trigger | none (may run inside a tested caller) |
+| `psth2tuningfunc` | -- | Not ported | caller pop_Eshel2016.m | -- |
+| `psths2array` | -- | Not ported | caller pop_DARampingSU_toAthar.m | -- |
+| `psths2rate` | -- | Not ported (unused/legacy) | stub | -- |
+| `psths2rocarray` | -- | Not ported | caller pop_DARampingSU_toAthar.m | -- |
+| `psthstruct` | -- | Not ported (unused/legacy) | no callers | -- |
+| `psthstruct2rate` | -- | Not ported (unused/legacy) | stub | -- |
+| `quantify_psth_trials` | -- | Not ported (unused/legacy) | no callers | -- |
+| `realign_psth` | -- | Not ported | caller DARMP_TP_PLOT_SESSION.m | -- |
+| `refine_psth` | -- | Not ported | caller pop_DARamping_rev1.m | -- |
+| `remove_empty` | `libtimeseries/population.py`: `remove_empty` | Full (1:1) | population.py | `tests/libtimeseries/test_population.py` |
+| `resample_psths` | -- | Not ported | caller pop_DA_GCaMP_ramping.m | -- |
+| `sample_trials_psth` | -- | Not ported | used by resample_psths | -- |
+| `save_psth` | -- | Not ported (unused/legacy) | superseded by asave_psth | -- |
+| `select_representative_psths` | `libtimeseries/population.py`: `select_representative_psths` | Full (1:1) | population.py | none (may run inside a tested caller) |
+| `serialize_psths` | -- | Not ported | used by cat_tpsths, demo_timecourse_data_analysis.m | -- |
+| `serialize_single_psth` | -- | Not ported | used by serialize_psths | -- |
+| `set_mpsth_titles` | `libtimeseries/population.py`: `set_mpsth_titles` | Full (1:1) | population.py | `tests/libtimeseries/test_population.py` |
+| `sort_psth_structs` | `libtimeseries/population.py`: `sort_psth_structs` | Full (1:1) | population.py | `tests/libtimeseries/test_population.py` |
+| `stream2cell` | -- | Not ported | caller plot_movement_roc_analysis.m | -- |
+| `stream2rate` | `libtimeseries/rate.py`: `stream2rate` | Full (1:1) | plot_timecourse.py | `tests/libtimeseries/test_vs_matlab.py` |
+| `stream2rateMD` | -- | Not ported | used by plot_timecourseMD.m; inlining not checked | -- |
+| `tb2tpsths` | -- | Not ported | caller pop_DARamping_rev1.m | -- |
+| `tb2unitkey` | -- | Not ported (unused/legacy) | no callers | -- |
+| `test_clusters` | -- | Not ported | caller pop_DARampingSU.m | -- |
+| `test_mc_correct` | -- | Not ported (unused/legacy) | script, no callers | -- |
+| `test_psth` | -- | Not ported | caller pop_DAWhisking.m | -- |
+| `tpsth2psthst` | -- | Not ported (unused/legacy) | no callers | -- |
+| `train2array_fixwin` | `libtimeseries/align.py`: `train2array_fixwin` | Full (1:1) | align.py | `tests/libtimeseries/test_vs_matlab.py` |
+| `train2array_varwin` | `libtimeseries/align.py`: `train2array_varwin` | Full (1:1) | align.py | `tests/libtimeseries/test_vs_matlab.py` |
+| `train2array_varwinMD` | `libtimeseries/align.py`: `train2array_varwinmd` | Full (1:1) | align.py | `tests/libtimeseries/test_vs_matlab.py` |
+| `ts2array` | `libtimeseries/align.py`: `ts2array` | Full (1:1) | align.py | `tests/libtimeseries/test_vs_matlab.py` |
+| `ts2count` | -- | Not ported (unused/legacy) | no callers | -- |
+| `ts2feature` | -- | Not ported | caller plot_laser_triggered_spike.m | -- |
+| `ts2rate` | `libtimeseries/rate.py`: `ts2rate` | Full (1:1) | plot_timecourse.py | `tests/libtimeseries/test_vs_matlab.py` |
+| `ts2trials` | -- | Not ported | caller fig_whisking.m | -- |
+
+## 3. libpopulation (59 MATLAB files)
+
+| MATLAB function | Python function | Porting | Missing parts / notes | Tested by |
+|---|---|---|---|---|
+| `DistributeNeuronMap` | -- | Not ported | no-op for real configs | -- |
+| `DistributeNeuronMap5Key` | -- | Not ported | untested in MATLAB itself | -- |
+| `GenRegLineData` | `libpopulation/stats.py`: `gen_reg_line_data` | Full (1:1) | stats.py | none (may run inside a tested caller) |
+| `GetResultFile` | -- | Not ported (unused/legacy) |  | -- |
+| `MatchNeuron5Key` | `libbigtable/tuning_curves.py`: `match_neuron_5key` | Full (1:1) | libbigtable/tuning_curves.py | `tests/libbigtable/test_bigtable_tuning_curves.py` |
+| `MatchNeuronKey` | -- | Not ported | legacy 4-key | -- |
+| `PopAnalysisDefs` | -- | Not ported (unused/legacy) |  | -- |
+| `ReverseLine` | -- | Not ported (unused/legacy) |  | -- |
+| `alternate_cols` | -- | Not ported (unused/legacy) |  | -- |
+| `btwgrpfun` | -- | Not ported (unused/legacy) |  | -- |
+| `check_table_values` | -- | Not ported (unused/legacy) |  | -- |
+| `compare_cols` | -- | Not ported (unused/legacy) |  | -- |
+| `corrN` | `libpopulation/stats.py`: `corr_n` | Partial | stats.corr_n; Spearman p approx for N>=10 | `tests/libpopulation/test_population_plots.py` |
+| `datadiff` | -- | Not ported (unused/legacy) |  | -- |
+| `demo_population_analysis_functions` | -- | Demo script | ported as demo/ | -- |
+| `demo_save_SU_results` | -- | Demo script |  | -- |
+| `disp_multiple_comparison_results` | `libpopulation/plotting.py`: `disp_multiple_comparison_results` | Full (1:1) | plotting.py | none (may run inside a tested caller) |
+| `findcells` | -- | Not ported (unused/legacy) |  | -- |
+| `formatdefaultfig` | -- | Not ported (unused/legacy) |  | -- |
+| `get_session_filter` | -- | Not ported | caller pop_DA_GCaMP_ramping.m | -- |
+| `gname2legend` | -- | Not ported (unused/legacy) |  | -- |
+| `grp2coloridx` | `libtimeseries/grouping.py`: `grp2coloridx` | Full (1:1) | libtimeseries/grouping.py | none (may run inside a tested caller) |
+| `grp2cols` | -- | Not ported | caller test_loading.m | -- |
+| `is_sk_member` | `libpopulation/grouping.py`: `is_sk_member` | Full (1:1) | grouping.py | `tests/libpopulation/test_population_plots.py` |
+| `is_uk_member` | `libpopulation/grouping.py`: `is_uk_member` | Full (1:1) | grouping.py | `tests/libpopulation/test_population_plots.py` |
+| `labelcells` | -- | Not ported (unused/legacy) |  | -- |
+| `merge_cols` | -- | Not ported (unused/legacy) |  | -- |
+| `mgrp2idx` | -- | Not ported | needed by plot_mxmygrp | -- |
+| `normalize_by_grp` | -- | Not ported | caller pop_DARampingSU.m | -- |
+| `num2bingrp` | -- | Not ported (unused/legacy) |  | -- |
+| `opendata` | -- | Not ported (unused/legacy) |  | -- |
+| `plot_bargrp` | `libpopulation/plotting.py`: `plot_bargrp` | Partial | nonparametric only | `demo/demo_population_analysis_framework.py`<br>`demo/demo_population_functions.py`<br>`tests/libpopulation/test_population_plots.py` |
+| `plot_barpair` | `libpopulation/plotting.py`: `plot_barpair` | Partial | nonparametric only | `demo/demo_population_analysis_framework.py`<br>`demo/demo_population_functions.py`<br>`demo/demo_timecourse_data_analysis.py`<br>`tests/libpopulation/test_population_plots.py` |
+| `plot_barpair_grp` | `libpopulation/plotting.py`: `plot_barpair_grp` | Partial | nonparametric only | `demo/demo_timecourse_data_analysis.py`<br>`tests/libpopulation/test_population_plots.py` |
+| `plot_histgrp` | `libpopulation/plotting.py`: `plot_histgrp` | Partial | nonparametric only | `demo/demo_population_functions.py`<br>`tests/libpopulation/test_population_plots.py`<br>`tests/libutil/test_libutil_drawrefs.py` |
+| `plot_histsig` | `libpopulation/plotting.py`: `plot_histsig` | Partial | nonparametric only | `demo/demo_population_functions.py`<br>`tests/libpopulation/test_population_plots.py` |
+| `plot_matrix09` | -- | Not ported (unused/legacy) |  | -- |
+| `plot_multiple_xmyerr` | -- | Not ported (unused/legacy) |  | -- |
+| `plot_mxmygrp` | -- | Not ported | no live caller | -- |
+| `plot_mxmygrp_tr` | `libtimeseries/plotting.py`: `plot_mxmygrp_tr` | Full (1:1) | libtimeseries/plotting.py | none (may run inside a tested caller) |
+| `plot_outcome_grp` | -- | Not ported (unused/legacy) |  | -- |
+| `plot_psychometric` | -- | Not ported (unused/legacy) |  | -- |
+| `plot_scatter` | `libpopulation/plotting.py`: `plot_scatter` | Partial | nonparametric only; no inputname labels | `demo/demo_population_analysis_framework.py`<br>`demo/demo_population_functions.py`<br>`tests/libpopulation/test_population_plots.py` |
+| `plot_xmyerr` | `libpopulation/xy_plots.py`: `plot_xmyerr` | Full (1:1) | xy_plots.py | `demo/demo_population_functions.py`<br>`tests/libpopulation/test_population_plots.py` |
+| `plot_xmygrp` | `libpopulation/xy_plots.py`: `plot_xmygrp` | Full (1:1) | xy_plots.py | `demo/demo_population_functions.py` |
+| `plot_xyerr` | `libpopulation/xy_plots.py`: `plot_xyerr` | Full (1:1) | xy_plots.py | `demo/demo_population_functions.py`<br>`tests/libpopulation/test_population_plots.py` |
+| `plot_xygrp` | `libpopulation/xy_plots.py`: `plot_xygrp` | Full (1:1) | xy_plots.py | `demo/demo_population_functions.py` |
+| `plotm_mxmygrp` | -- | Not ported (unused/legacy) |  | -- |
+| `plotm_scatter` | -- | Not ported (unused/legacy) |  | -- |
+| `plotm_xygrp` | -- | Not ported (unused/legacy) |  | -- |
+| `plotmatrix_ext` | -- | Not ported (unused/legacy) |  | -- |
+| `plotsqscatter` | `libpopulation/plotting.py`: `plotsqscatter` | Partial | nonparametric only | `demo/demo_population_analysis_framework.py`<br>`demo/demo_population_functions.py`<br>`tests/libpopulation/test_population_plots.py` |
+| `plotsqscatter_hist` | -- | Not ported (unused/legacy) |  | -- |
+| `plotsqscatter_old` | -- | Not ported (unused/legacy) |  | -- |
+| `polar09` | -- | Not ported (unused/legacy) |  | -- |
+| `show_values` | -- | Not ported (unused/legacy) |  | -- |
+| `test_same_dist` | `libpopulation/stats.py`: `test_same_dist` | Partial | nonparametric path only | none (may run inside a tested caller) |
+| `test_same_dist_old` | -- | Not ported (unused/legacy) |  | -- |
+| `withingrpfun` | -- | Not ported (unused/legacy) |  | -- |
+
+## 4. libbigtable (38 MATLAB files)
+
+| MATLAB function | Python function | Porting | Missing parts / notes | Tested by |
+|---|---|---|---|---|
+| `AppendColsToFile` | -- | Not ported (unused/legacy) | no callers | -- |
+| `ExtractUnitInfo` | `libbigtable/population_data.py`: `extract_unit_info` | Full (1:1) | population_data.extract_unit_info | `tests/libbigtable/test_bigtable.py` |
+| `LoadPopulationData` | -- | Not ported (unused/legacy) | legacy | -- |
+| `LoadPopulationData5Key` | `libbigtable/population_data.py`: `load_population_data` | Partial | population_data.load_population_data; no per-unit-directory branch | `demo/demo_population_analysis_framework.py`<br>`tests/libbigtable/test_bigtable.py` |
+| `LoadPopulationDataKey` | -- | Not ported | legacy 4-key, has real callers | -- |
+| `LoadPopulationDataKey_old` | -- | Not ported (unused/legacy) |  | -- |
+| `LoadPopulationData_dataset` | -- | Not ported (unused/legacy) | no callers | -- |
+| `LoadPopulationData_old` | -- | Not ported (unused/legacy) |  | -- |
+| `LoadTuningCurves` | -- | Not ported | legacy | -- |
+| `LoadTuningCurves5Key` | `libbigtable/tuning_curves.py`: `load_tuning_curves_5key` | Partial | tuning_curves.py; single .mat variable mode only | `tests/libbigtable/test_bigtable_tuning_curves.py` |
+| `LoadTuningCurvesKey` | -- | Not ported | legacy 4-key | -- |
+| `ReadCellData` | -- | Not ported | legacy | -- |
+| `ReadCellDataByHeaders` | -- | Not ported | legacy | -- |
+| `ReadCellDataKey` | `libbigtable/population_data.py`: `read_cell_data_key` | Full (1:1) | population_data.read_cell_data_key | `demo/demo_population_analysis_framework.py`<br>`tests/libbigtable/test_bigtable.py` |
+| `ReadCellDataKey_old` | -- | Not ported (unused/legacy) |  | -- |
+| `ReadDataFileHeader` | -- | Not ported | used by legacy LoadTuningCurves | -- |
+| `SaveResults` | `libbigtable/population_data.py`: `save_results` | Full (1:1) | population_data.save_results | `demo/demo_population_analysis_framework.py`<br>`tests/libbigtable/test_bigtable.py` |
+| `StoreResults` | `libbigtable/population_data.py`: `store_results` | Partial | ONE_FILE mode only | `tests/libbigtable/test_bigtable.py` |
+| `TC2array` | -- | Not ported | caller DAOptoStim.m | -- |
+| `WriteData` | -- | Not ported | caller pop_DAWhisking.m | -- |
+| `add_pcd_col` | -- | Not ported | workspace evalin | -- |
+| `addcol2datfile` | -- | Not ported (unused/legacy) | no callers | -- |
+| `demo_save_results_load_bigtable` | -- | Demo script |  | -- |
+| `generate_header` | -- | Not ported | caller pop_DAWhisking.m | -- |
+| `get_datanames` | `libbigtable/tabular_dataset.py`: `get_datanames` | Full (1:1) | tabular_dataset.py | `tests/libbigtable/test_bigtable_tabular_dataset.py` |
+| `get_datanames_col` | `libbigtable/tabular_dataset.py`: `get_datanames_col` | Full (1:1) | tabular_dataset.py | `tests/libbigtable/test_bigtable_tabular_dataset.py` |
+| `load_key` | -- | Not ported (unused/legacy) | no callers | -- |
+| `load_population_data_table` | -- | Not ported (unused/legacy) | no callers | -- |
+| `load_tabular_dataset_info` | `libbigtable/tabular_dataset.py`: `load_tabular_dataset_info` | Full (1:1) | tabular_dataset.py | `tests/libbigtable/test_bigtable_tabular_dataset.py` |
+| `pd2array` | -- | Not ported (unused/legacy) | no callers | -- |
+| `pd2cols` | `libbigtable/pd2cols.py`: `pd2cols` | Full (1:1) | pd2cols.py | none (may run inside a tested caller) |
+| `pd2per_animal_sb_session` | `libbigtable/pd2sessiondata.py`: `pd2per_animal_sb_session` | Full (1:1) | pd2sessiondata.py | none (may run inside a tested caller) |
+| `pd2sessiondata` | `libbigtable/pd2sessiondata.py`: `pd2sessiondata` | Full (1:1) | pd2sessiondata.py | none (may run inside a tested caller) |
+| `pd2tb` | -- | Not ported | MATLAB table | -- |
+| `save_key` | -- | Not ported | used only by legacy save_psth | -- |
+| `save_table` | -- | Not ported | MATLAB table | -- |
+| `transfer_beh_to_neurons` | `libbigtable/population_data.py`: `transfer_beh_to_neurons` | Full (1:1) | population_data.py | `tests/libbigtable/test_bigtable.py` |
+| `trim2table` | `libbigtable/tabular_dataset.py`: `load_tabular_dataset_info` | Full (1:1) | folded into load_tabular_dataset_info | `tests/libbigtable/test_bigtable_tabular_dataset.py` |

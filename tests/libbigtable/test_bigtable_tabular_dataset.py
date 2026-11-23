@@ -33,7 +33,7 @@ from scipy.io import loadmat
 
 from libbigtable.tabular_dataset import get_datanames, get_datanames_col, load_tabular_dataset_info
 
-FIXDIR = Path(__file__).parent / "fixtures"
+FIXDIR = Path(__file__).parent.parent / "fixtures"
 DARAMPING_TSV = r"Z:\UchidaLab_repos\HyungGoo\BatchFiles\training_record_batch - DARamping_20200429.tsv"
 COL_TSV = r"Z:\UchidaLab_repos\Athar\BatchFiles\tD20200530.tsv"
 

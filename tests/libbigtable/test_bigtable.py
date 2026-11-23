@@ -78,8 +78,8 @@ from libbigtable.population_data import (
     transfer_beh_to_neurons,
 )
 
-FIXDIR = Path(__file__).parent / "fixtures"
-DEMO_ROOT = r"Z:\km_lab\libkm\demo"
+FIXDIR = Path(__file__).parent.parent / "fixtures"
+DEMO_ROOT = r"Z:\km_lab\libkm\demo\result"
 
 
 def _demo_available():

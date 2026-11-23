@@ -10,7 +10,7 @@ from libtimeseries.plot_timecourse import compute_events_on_psth, get_plot_range
 from libtimeseries.rate import compute_psth, compute_rate, compute_rate_md, conv2rate, stream2rate, ts2rate
 from libtimeseries.statespace import analyze_state_space, ss2tcn, tcn2ss
 
-FIXDIR = Path(__file__).parent / "fixtures"
+FIXDIR = Path(__file__).parent.parent / "fixtures"
 
 
 @pytest.fixture(scope="module")
