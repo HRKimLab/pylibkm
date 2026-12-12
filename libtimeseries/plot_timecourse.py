@@ -319,7 +319,10 @@ def plot_events_on_raster(ax, events, trigger, grpid, idx_trials, event_header):
     n_trial = grpid.size
     row_of_trial = np.full(n_trial, np.nan)
     row_of_trial[idx_trials] = np.arange(1, n_trial + 1)
-    row_of_trial[np.isnan(grpid[idx_trials])] = np.nan  # NaN-grp trials aren't drawn as rows
+    # NaN-grp trials aren't drawn as rows. (Fixed 2026-12: this used to index
+    # row_of_trial by sorted *position* instead of trial number, hiding the
+    # wrong trial's markers; caught by test_round6's MATLAB comparison.)
+    row_of_trial[idx_trials[np.isnan(grpid[idx_trials])]] = np.nan
 
     msize = 2 if n_trial > 200 else 3
     for i_e in range(events.shape[1]):
@@ -329,6 +332,66 @@ def plot_events_on_raster(ax, events, trigger, grpid, idx_trials, event_header):
         x = aligned[:, i_e] / 1000.0
         valid = ~np.isnan(y)
         ax.plot(x[valid], y[valid], marker, color=color, markersize=msize, linestyle="none")
+
+
+def plot_events(ax, events, trigger, grp=None, events_header=None):
+    """Port of libtimeseries/plot_events.m: add event markers to existing
+    raster/psth axes.
+
+    ax : one axes or a list. An axes whose gid is 'psth' gets per-group
+        median event lines (plot_events_on_psth); any other axes is treated
+        as a raster (plot_events_on_raster), as in MATLAB, where the axes
+        Tag decides. Set it with `ax.set_gid('psth')`.
+    events : [nTrial, nEvent] ms, or a dict {name: [nTrial]} (MATLAB's
+        struct/table input; the keys become the header).
+    grp : [nTrial] or [nTrial, k]; raster rows are sorted by grp columns
+        then trial number (MATLAB `sortrows([grp (1:n)'])`, NaN last).
+        Default all ones.
+    events_header : required for array input. MATLAB errors without it
+        ("event header should exist unless event is struct or table"),
+        and so does this port.
+
+    Returns the per-group median event times (s) from the last psth axes
+    (MATLAB's extra `m_sEvents` output), or None if there was none.
+    """
+    if isinstance(events, dict):
+        if events_header is None:
+            events_header = list(events)
+        events = np.column_stack([np.asarray(events[k], dtype=float).ravel() for k in events_header])
+    elif events_header is None:
+        raise ValueError("event header should exist unless event is struct or table")
+    events = np.asarray(events, dtype=float)
+    if events.ndim == 1:
+        events = events[:, None]
+    if events.shape[1] != len(events_header):
+        raise ValueError("event size ~= event header size")
+    trigger = np.asarray(trigger, dtype=float).ravel()
+    n = trigger.size
+    grp = np.ones(n) if grp is None else np.asarray(grp, dtype=float)
+    grp2 = grp.reshape(n, -1)
+
+    # MATLAB plot_events_on_raster: grp(isnan(trigger)) = NaN; colour group =
+    # first grp column with < 10 unique values.
+    grp2 = grp2.copy()
+    grp2[np.isnan(trigger), :] = np.nan
+    grpid = np.ones(n)
+    for c in range(grp2.shape[1]):
+        u = np.unique(grp2[~np.isnan(grp2[:, c]), c])
+        if u.size < 10:
+            grpid = np.where(np.isnan(grp2[:, c]), np.nan, np.searchsorted(u, grp2[:, c]) + 1.0)
+            break
+    keys = [np.arange(n)] + [np.where(np.isnan(grp2[:, c]), np.inf, grp2[:, c]) for c in range(grp2.shape[1] - 1, -1, -1)]
+    idx_trials = np.lexsort(keys)
+
+    med = None
+    axes = ax if isinstance(ax, (list, tuple, np.ndarray)) else [ax]
+    for a in axes:
+        if a.get_gid() == "psth":
+            plot_events_on_psth(a, events, trigger, grpid, events_header)
+            med, _ = compute_events_on_psth(events, trigger, grpid, events_header)
+        else:
+            plot_events_on_raster(a, events, trigger, grpid, idx_trials, events_header)
+    return med
 
 
 def draw_refs(b_diag, x_ref=None, y_ref=None, ax=None):

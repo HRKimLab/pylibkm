@@ -133,6 +133,11 @@ Dependencies: numpy, scipy, matplotlib, scikit-learn (PCA), pytest.
   keep MATLAB's NaN look, e.g. `m27s10rNaN`) and `plot_mpsth_xgrp` (axis_type='new' only);
   `psth2rate.py` got `psth2tuningfunc` and `psths2array`; new `libutil/remap_array.py`.
   `pop_JAWS_test.m`'s data file (`Z:\Analysis\2001\...`) no longer exists.
+- Round 6 (`tests/libtimeseries/test_round6.py`, `ref_round6_fp_events.mat`):
+  `plot_timecourse.plot_events` (axes kind from `ax.get_gid()`, 'psth' vs raster, in place
+  of MATLAB's Tag), new `plot_utils.py` (`plot_linesep`, `color_legend`) and
+  `field_potential.py` (`plot_field_potential`; MATLAB `prctile` = numpy `method='hazen'`).
+  Also fixed `plot_events_on_raster` hiding the wrong trial's row when a trial's group is NaN.
 - `grouping.py` -- `grp2coloridx`: assigns 1-based group ids + colormap from a grouping variable
 - `colors.py` -- `get_cmap` (group colors) and `get_parula_cmap` (MATLAB's default
   `imagesc`/`image()` colormap since R2014b -- not a matplotlib built-in, so the exact

@@ -41,10 +41,10 @@ Caller lists were found by a text search of `Z:\km_lab\libkm` and `Z:\km_lab\km_
 
 | Folder | MATLAB files | Full (1:1) | Partial | Not ported | Not ported (unused/legacy) | Demo script |
 |---|---|---|---|---|---|---|
-| [libtimeseries](#2-libtimeseries-123-matlab-files) | 123 | 56 | 23 | 14 | 29 | 1 |
+| [libtimeseries](#2-libtimeseries-123-matlab-files) | 123 | 60 | 23 | 10 | 29 | 1 |
 | [libpopulation](#3-libpopulation-59-matlab-files) | 59 | 11 | 9 | 8 | 29 | 2 |
 | [libbigtable](#4-libbigtable-38-matlab-files) | 38 | 11 | 3 | 13 | 10 | 1 |
-| **Total** | **220** | **78** | **35** | **35** | **68** | **4** |
+| **Total** | **220** | **82** | **35** | **31** | **68** | **4** |
 
 ## 2. libtimeseries (123 MATLAB files)
 
@@ -58,7 +58,7 @@ Caller lists were found by a text search of `Z:\km_lab\libkm` and `Z:\km_lab\km_
 | `cat_tpsths` | `libtimeseries/psth_ops.py`: `cat_tpsths` | Full (1:1) | psth_ops.py; checked on real demo lick/loc psths in both x_by modes; show_xlim GUI table not ported | `tests/libtimeseries/test_psth_ops_round3.py` |
 | `cell2psths` | `libtimeseries/population.py`: `cell2psths` | Full (1:1) | population.py | `tests/libtimeseries/test_population.py` |
 | `cluster_psths` | `libtimeseries/statespace.py`: `cluster_psths` | Partial | libss statespace.py; pca+kmeans only | `libss/demo_analyse_state_space.py`<br>`tests/libss/test_statespace_libss.py` |
-| `color_legend` | -- | Not ported | used by plot_psma.m legend colouring | -- |
+| `color_legend` | `libtimeseries/plot_utils.py`: `color_legend` | Full (1:1) | takes a matplotlib Legend | `tests/libtimeseries/test_round6.py` |
 | `combine_matfile` | `libtimeseries/psth_ops.py`: `combine_psths` | Full (1:1) | psth_ops.combine_psths; analysis_root is an argument (MATLAB uses global gC); fixes MATLAB's undefined fn{iD} in the duplicate-psth warning | `tests/libtimeseries/test_psth_ops_round2.py`<br>`tests/libtimeseries/test_psth_ops_round3.py` |
 | `combine_psth_trials` | `libtimeseries/population.py`: `combine_psth_trials` | Partial | population.py; subset used by real callers | `tests/libtimeseries/test_population.py` |
 | `combine_psths` | -- | Not ported (unused/legacy) | duplicate of combine_matfile, no callers | -- |
@@ -104,12 +104,12 @@ Caller lists were found by a text search of `Z:\km_lab\libkm` and `Z:\km_lab\km_
 | `plot_combined_psth_raws` | `libtimeseries/population.py`: `plot_combined_psth_raws` | Full (1:1) | population.py | `tests/libtimeseries/test_population.py` |
 | `plot_continuous_array` | `libtimeseries/population.py`: `plot_continuous_array` | Full (1:1) | population.py | none (may run inside a tested caller) |
 | `plot_event_on_psth_table` | `libtimeseries/plot_timecourse.py`: `plot_events_on_psth` | Full (1:1) | merged into plot_events_on_psth | none (may run inside a tested caller) |
-| `plot_events` | -- | Not ported | caller plot_closed_loop_stimulation.m | -- |
+| `plot_events` | `libtimeseries/plot_timecourse.py`: `plot_events` | Full (1:1) | axes kind comes from `ax.get_gid()` ('psth' or raster) instead of the MATLAB Tag; raster markers checked against MATLAB | `tests/libtimeseries/test_round6.py` |
 | `plot_events_on_psth` | `libtimeseries/plot_timecourse.py`: `plot_events_on_psth` | Full (1:1) | plot_timecourse.py | none (may run inside a tested caller) |
-| `plot_events_on_raster` | `libtimeseries/plot_timecourse.py`: `plot_events_on_raster` | Full (1:1) | plot_timecourse.py | none (may run inside a tested caller) |
-| `plot_field_potential` | -- | Not ported | caller copy_spike_data.m | -- |
+| `plot_events_on_raster` | `libtimeseries/plot_timecourse.py`: `plot_events_on_raster` | Full (1:1) | plot_timecourse.py; round 6 fixed a row bug for NaN-group trials | `tests/libtimeseries/test_round6.py` |
+| `plot_field_potential` | `libtimeseries/field_potential.py`: `plot_field_potential` | Full (1:1) | all numeric outputs match MATLAB (all/realign/sub_avg/best_unref); line colours approximate MATLAB's brighter/darker | `tests/libtimeseries/test_round6.py` |
 | `plot_line_events_on_raster` | `libtimeseries/plot_timecourse.py`: `plot_events_on_raster` | Full (1:1) | plot_events_on_raster | none (may run inside a tested caller) |
-| `plot_linesep` | -- | Not ported | plot_timecourse line_sep option | -- |
+| `plot_linesep` | `libtimeseries/plot_utils.py`: `plot_linesep` | Full (1:1) | | `tests/libtimeseries/test_round6.py` |
 | `plot_mpsth_xgrp` | `libtimeseries/population.py`: `plot_mpsth_xgrp` | Partial | axis_type='new' only (parent_ax 'add'/'attach' overlay not ported, no real caller uses it); smoke-tested only (plotting) | `tests/libtimeseries/test_round5.py` |
 | `plot_mpsth_xneuron` | `libtimeseries/population.py`: `plot_mpsth_xneuron` | Partial | population.py; plot_type='psth' only | `demo/demo_timecourse_data_analysis.py` |
 | `plot_mpsth_xneuron_trials` | -- | Not ported | caller pop_DA_Uncertainty_v2.m | -- |
