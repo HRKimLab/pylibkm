@@ -20,6 +20,10 @@ and every intentional deviation from MATLAB is in `CLAUDE.md` ("Scope" and "Know
 >    `ANALYSIS_ROOT = 'Z:/km_lab/libkm/demo/result'` (no trailing backslash), because
 >    `load_psth_files` joins root and subject id without a separator. With a trailing `\` it
 >    loads 299 lick psths. MATLAB side not changed.
+> 4. **`test_psth(..., 'peak_time')` reports the peak one bin late.** It returns
+>    `x(idx_win_start + p)` where `p` is the 1-based position of the max, so the time is the
+>    bin *after* the peak (and it errors if the peak is the psth's last sample). Used by
+>    `pop_DAWhisking.m`. Python (`libtimeseries/psth_stats.py:test_psth`) copies this.
 
 **Porting** column:
 - **Full (1:1)** -- every option/branch of the MATLAB function is ported.
@@ -41,10 +45,10 @@ Caller lists were found by a text search of `Z:\km_lab\libkm` and `Z:\km_lab\km_
 
 | Folder | MATLAB files | Full (1:1) | Partial | Not ported | Not ported (unused/legacy) | Demo script |
 |---|---|---|---|---|---|---|
-| [libtimeseries](#2-libtimeseries-123-matlab-files) | 123 | 60 | 23 | 10 | 29 | 1 |
+| [libtimeseries](#2-libtimeseries-123-matlab-files) | 123 | 61 | 25 | 7 | 29 | 1 |
 | [libpopulation](#3-libpopulation-59-matlab-files) | 59 | 11 | 9 | 8 | 29 | 2 |
 | [libbigtable](#4-libbigtable-38-matlab-files) | 38 | 11 | 3 | 13 | 10 | 1 |
-| **Total** | **220** | **82** | **35** | **31** | **68** | **4** |
+| **Total** | **220** | **83** | **37** | **28** | **68** | **4** |
 
 ## 2. libtimeseries (123 MATLAB files)
 
@@ -85,7 +89,7 @@ Caller lists were found by a text search of `Z:\km_lab\libkm` and `Z:\km_lab\km_
 | `filter_psth_by_n` | `libtimeseries/psth_ops.py`: `filter_psth_by_n` | Full (1:1) | psth_ops.py | `libss/demo_analyse_state_space.py`<br>`tests/libss/test_statespace_libss.py`<br>`tests/libtimeseries/test_psth_ops_round2.py` |
 | `filter_psth_group` | `libtimeseries/psth_ops.py`: `filter_psth_group` | Full (1:1) | psth_ops.py; checked on 299 real demo psths | `tests/libtimeseries/test_psth_ops_round2.py` |
 | `filter_psth_trials` | -- | Not ported (unused/legacy) | no callers | -- |
-| `fit_psth` | -- | Not ported | caller pop_DA_GCaMP_ramping.m | -- |
+| `fit_psth` | `libtimeseries/fit_psth.py`: `fit_psth` | Partial | 'lsqlin_positive' and 'regress' match MATLAB; 'lasso' raises (MATLAB errors there too); `compute_gof` (km_internal libfit) ported alongside; the random sample of inputs shown differs | `tests/libtimeseries/test_round7.py` |
 | `generate_axis` | `libtimeseries/plot_timecourse.py`: `plot_timecourse` | Full (1:1) | folded into plot_timecourse | `demo/demo_timecourse_data_analysis.py`<br>`tests/libpopulation/test_population_plots.py`<br>`tests/libutil/test_libutil_drawrefs.py` |
 | `get_mpsths_events` | `libtimeseries/population.py`: `get_mpsths_events` | Full (1:1) | population.py | `tests/libtimeseries/test_population.py` |
 | `get_plot_range` | `libtimeseries/plot_timecourse.py`: `get_plot_range` | Full (1:1) | plot_timecourse.py | `tests/libtimeseries/test_vs_matlab.py` |
@@ -124,7 +128,7 @@ Caller lists were found by a text search of `Z:\km_lab\libkm` and `Z:\km_lab\km_
 | `plot_psma` | `libtimeseries/plot_timecourse.py`: `plot_psma` | Full (1:1) | plot_timecourse.py | `demo/demo_timecourse_data_analysis.py`<br>`tests/libtimeseries/test_avggrp_test_diff.py` |
 | `plot_psma_backup` | -- | Not ported (unused/legacy) | backup copy | -- |
 | `plot_psth` | -- | Not ported (unused/legacy) | no callers | -- |
-| `plot_psth_xcorr` | -- | Not ported | caller pop_DARamping_rev1.m | -- |
+| `plot_psth_xcorr` | `libtimeseries/population.py`: `plot_psth_xcorr` | Partial | correlation matrix (r, p) matches MATLAB `corr(...,'rows','pairwise')`; the average panel ignores `grp` (our plot_mpsths has no avg_grp) | `tests/libtimeseries/test_round7.py` |
 | `plot_raster_array` | `libtimeseries/plot_timecourse.py`: `plot_raster_array` | Full (1:1) | plot_timecourse.py | `tests/libutil/test_libutil_drawrefs.py` |
 | `plot_session_timecourse` | -- | Not ported (unused/legacy) | only deprecated caller | -- |
 | `plot_timecourse` | `libtimeseries/plot_timecourse.py`: `plot_timecourse` | Partial | plot_timecourse.py; no stream_2D/hist/lick/use_this_psth/FDR | `demo/demo_timecourse_data_analysis.py`<br>`tests/libpopulation/test_population_plots.py`<br>`tests/libutil/test_libutil_drawrefs.py` |
@@ -161,9 +165,9 @@ Caller lists were found by a text search of `Z:\km_lab\libkm` and `Z:\km_lab\km_
 | `stream2rateMD` | `libtimeseries/rate.py`: `stream2rate_md` | Full (1:1) | rate.stream2rate_md; func is called as func(seg, axis=0) (MATLAB calls func(seg,1), which breaks for @max) | `tests/libtimeseries/test_rate_round4.py` |
 | `tb2tpsths` | `libtimeseries/psth_ops.py`: `tb2tpsths` | Full (1:1) | psth_ops.py; returns 2D lists + column names instead of MATLAB tables | `tests/libtimeseries/test_psth_ops_round3.py` |
 | `tb2unitkey` | -- | Not ported (unused/legacy) | no callers | -- |
-| `test_clusters` | -- | Not ported | caller pop_DARampingSU.m | -- |
+| `test_clusters` | -- | Not ported | caller pop_DARampingSU.m; needs cluster_psths options not ported (test_diff significance, nnmf, auto_crop_x) | -- |
 | `test_mc_correct` | -- | Not ported (unused/legacy) | script, no callers | -- |
-| `test_psth` | -- | Not ported | caller pop_DAWhisking.m | -- |
+| `test_psth` | `libtimeseries/psth_stats.py`: `test_psth` | Full (1:1) | peak_time/roc/dprime; ROC value matches, permutation p uses numpy RNG; keeps MATLAB's one-bin-late peak time (open item 4); `rocN`/`ROC_signif_test` ported alongside | `tests/libtimeseries/test_round7.py` |
 | `tpsth2psthst` | -- | Not ported (unused/legacy) | no callers | -- |
 | `train2array_fixwin` | `libtimeseries/align.py`: `train2array_fixwin` | Full (1:1) | align.py | `tests/libtimeseries/test_vs_matlab.py` |
 | `train2array_varwin` | `libtimeseries/align.py`: `train2array_varwin` | Full (1:1) | align.py | `tests/libtimeseries/test_vs_matlab.py` |

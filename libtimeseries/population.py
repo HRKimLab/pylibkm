@@ -1263,3 +1263,79 @@ def plot_mpsth_xgrp(
     axes[-1].set_xlabel("Time (s)")
     fig.tight_layout()
     return fig, axes, gnames, groups
+
+
+# --- plot_psth_xcorr.m ---------------------------------------------------
+
+
+def corr_pairwise(a):
+    """MATLAB `corr(A, 'rows', 'pairwise')` (Pearson): column-by-column
+    correlations, each pair using only rows where both are non-NaN.
+    Returns (r, p), p from the usual t test (scipy pearsonr)."""
+    from scipy.stats import pearsonr
+
+    a = np.asarray(a, dtype=float)
+    n = a.shape[1]
+    r, p = np.full((n, n), np.nan), np.full((n, n), np.nan)
+    for i in range(n):
+        for j in range(i, n):
+            ok = ~np.isnan(a[:, i]) & ~np.isnan(a[:, j])
+            if ok.sum() < 2:
+                continue
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                res = pearsonr(a[ok, i], a[ok, j])
+            r[i, j] = r[j, i] = res[0]
+            p[i, j] = p[j, i] = res[1] if i != j else 1.0  # MATLAB corr: p = 1 on the diagonal
+    return r, p
+
+
+def plot_psth_xcorr(cpsth: dict, *, grp=None, grp_lim: int = 20, individual_psth: bool = False):
+    """Port of libtimeseries/plot_psth_xcorr.m: show many psths and their
+    pairwise correlation matrix.
+
+    Figure 1: the psths as an image (one row per psth, unsorted) and their
+    average. Figure 2: Pearson correlation between every pair of psth means
+    over time (`corr(..., 'rows', 'pairwise')`), with dotted lines between
+    groups of `grp` when it is sorted.
+
+    Returns (rF, pF, fig1, fig2). rF/pF match MATLAB.
+
+    Differences: plot_mpsths here has no `avg_grp` option, so figure 1's
+    average is over all psths instead of one line per `grp` group. MATLAB
+    errors when `grp` is not sorted (`grp_border` is never set); this port
+    just draws no group lines.
+    """
+    import matplotlib.pyplot as plt
+
+    names = list(cpsth)
+    if grp is None:
+        grp = np.ones(len(names))
+    grp_idx = np.asarray(grp2coloridx(np.asarray(grp, dtype=float), grp_lim).grp_idx, dtype=float).ravel()
+    if grp_idx.size != len(names):
+        raise ValueError("group # should match # of psths")
+    borders = np.array([])
+    if np.array_equal(np.sort(grp_idx), grp_idx) or np.array_equal(np.sort(grp_idx)[::-1], grp_idx):
+        borders = np.flatnonzero(np.abs(np.diff(grp_idx)) > 0) + 1  # MATLAB find() is 1-based
+
+    fig1, (ax_img, ax_pop) = plt.subplots(2, 1, figsize=(6, 7), sharex=True)
+    fig1.suptitle("XCorr psths", fontsize=9)
+    plot_mpsths(cpsth, ax=ax_img, plot_type="image", check_ginfo=False)
+    ax_img.set_yticks(np.arange(len(names)))
+    ax_img.set_yticklabels(names, fontsize=6)
+    for b in borders:
+        ax_img.axhline(b - 0.5, color="k", linestyle=":")
+    plot_mpsths(cpsth, ax=ax_pop, individual_psths=individual_psth, check_ginfo=False)
+
+    cc = np.vstack([np.atleast_2d(cpsth[n].mean) for n in names]).T
+    r_f, p_f = corr_pairwise(cc)
+
+    fig2, ax = plt.subplots(figsize=(5, 5))
+    im = ax.imshow(r_f, cmap=get_parula_cmap(), aspect="equal", interpolation="nearest",
+                   extent=(0.5, r_f.shape[1] + 0.5, r_f.shape[0] + 0.5, 0.5))
+    for b in borders:
+        ax.axvline(b + 0.5, color="k", linestyle=":")
+        ax.axhline(b + 0.5, color="k", linestyle=":")
+    fig2.colorbar(im, ax=ax)
+    ax.set_title(f"Xcorr, comparing {r_f.shape[0]} entities", fontsize=8)
+    return r_f, p_f, fig1, fig2

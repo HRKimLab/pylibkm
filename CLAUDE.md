@@ -95,6 +95,8 @@ source (see "Known deviations" below).
   `km_internal/analysis_general/array2array_fixwin.m` (`off = nLen - tEvent`). HRK chose
   (2026-11-23) to keep MATLAB's behaviour in Python for now and decide later whether to
   fix both sides. Don't change `psth_ops.array2array_fixwin` without asking.
+- **`test_psth(..., 'peak_time')` reports the peak one bin late** (`x(idx_win_start + p)`
+  with 1-based `p`). Kept in `psth_stats.test_psth` to match MATLAB; HRK to decide.
 - **`modify_psth` 'cropright'** is broken in MATLAB itself; Python raises
   `NotImplementedError`. Same list is shown at the top of `PORTING_STATUS.md`.
 
@@ -138,6 +140,12 @@ Dependencies: numpy, scipy, matplotlib, scikit-learn (PCA), pytest.
   of MATLAB's Tag), new `plot_utils.py` (`plot_linesep`, `color_legend`) and
   `field_potential.py` (`plot_field_potential`; MATLAB `prctile` = numpy `method='hazen'`).
   Also fixed `plot_events_on_raster` hiding the wrong trial's row when a trial's group is NaN.
+- Round 7 (`tests/libtimeseries/test_round7.py`, `ref_round7.mat`): `psth_stats.py`
+  (`test_psth`, `roc_n`, `roc_signif_test`; not named `test_psth.py` so pytest won't collect it --
+  import it as a module in tests, a bare `test_psth` name would be collected as a test),
+  `fit_psth.py` (`fit_psth`, `compute_gof`), `population.plot_psth_xcorr` + `corr_pairwise`
+  (MATLAB `corr` gives p = 1 on the diagonal). `test_clusters` not ported (needs unported
+  cluster_psths options).
 - `grouping.py` -- `grp2coloridx`: assigns 1-based group ids + colormap from a grouping variable
 - `colors.py` -- `get_cmap` (group colors) and `get_parula_cmap` (MATLAB's default
   `imagesc`/`image()` colormap since R2014b -- not a matplotlib built-in, so the exact
