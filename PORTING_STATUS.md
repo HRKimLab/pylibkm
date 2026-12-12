@@ -41,10 +41,10 @@ Caller lists were found by a text search of `Z:\km_lab\libkm` and `Z:\km_lab\km_
 
 | Folder | MATLAB files | Full (1:1) | Partial | Not ported | Not ported (unused/legacy) | Demo script |
 |---|---|---|---|---|---|---|
-| [libtimeseries](#2-libtimeseries-123-matlab-files) | 123 | 54 | 21 | 18 | 29 | 1 |
+| [libtimeseries](#2-libtimeseries-123-matlab-files) | 123 | 56 | 23 | 14 | 29 | 1 |
 | [libpopulation](#3-libpopulation-59-matlab-files) | 59 | 11 | 9 | 8 | 29 | 2 |
 | [libbigtable](#4-libbigtable-38-matlab-files) | 38 | 11 | 3 | 13 | 10 | 1 |
-| **Total** | **220** | **76** | **33** | **39** | **68** | **4** |
+| **Total** | **220** | **78** | **35** | **35** | **68** | **4** |
 
 ## 2. libtimeseries (123 MATLAB files)
 
@@ -89,7 +89,7 @@ Caller lists were found by a text search of `Z:\km_lab\libkm` and `Z:\km_lab\km_
 | `generate_axis` | `libtimeseries/plot_timecourse.py`: `plot_timecourse` | Full (1:1) | folded into plot_timecourse | `demo/demo_timecourse_data_analysis.py`<br>`tests/libpopulation/test_population_plots.py`<br>`tests/libutil/test_libutil_drawrefs.py` |
 | `get_mpsths_events` | `libtimeseries/population.py`: `get_mpsths_events` | Full (1:1) | population.py | `tests/libtimeseries/test_population.py` |
 | `get_plot_range` | `libtimeseries/plot_timecourse.py`: `get_plot_range` | Full (1:1) | plot_timecourse.py | `tests/libtimeseries/test_vs_matlab.py` |
-| `grp_psth_structs` | -- | Not ported | needed by plot_mpsth_xgrp | -- |
+| `grp_psth_structs` | `libtimeseries/population.py`: `grp_psth_structs` | Full (1:1) | checked on the 299 real demo lick psths for every group type; `munique` replaced by exact `np.unique`; `unitkey2str` ported alongside | `tests/libtimeseries/test_round5.py` |
 | `homogenize_psths` | `libtimeseries/population.py`: `homogenize_psths` | Partial | population.py; list input and repack=0 now supported; use_subgrp_psths not ported (no callers) | `tests/libtimeseries/test_population.py`<br>`tests/libtimeseries/test_psth_ops_round3.py` |
 | `homogenize_psths_grp` | -- | Not ported (unused/legacy) | no callers | -- |
 | `homogenize_psths_x` | `libtimeseries/psth_ops.py`: `homogenize_psths_x` | Full (1:1) | psth_ops.py; 'union' errors when the target x loses its endpoint to fp drift, same as MATLAB | `tests/libtimeseries/test_psth_ops_round2.py` |
@@ -110,7 +110,7 @@ Caller lists were found by a text search of `Z:\km_lab\libkm` and `Z:\km_lab\km_
 | `plot_field_potential` | -- | Not ported | caller copy_spike_data.m | -- |
 | `plot_line_events_on_raster` | `libtimeseries/plot_timecourse.py`: `plot_events_on_raster` | Full (1:1) | plot_events_on_raster | none (may run inside a tested caller) |
 | `plot_linesep` | -- | Not ported | plot_timecourse line_sep option | -- |
-| `plot_mpsth_xgrp` | -- | Not ported | caller pop_JAWS_test.m | -- |
+| `plot_mpsth_xgrp` | `libtimeseries/population.py`: `plot_mpsth_xgrp` | Partial | axis_type='new' only (parent_ax 'add'/'attach' overlay not ported, no real caller uses it); smoke-tested only (plotting) | `tests/libtimeseries/test_round5.py` |
 | `plot_mpsth_xneuron` | `libtimeseries/population.py`: `plot_mpsth_xneuron` | Partial | population.py; plot_type='psth' only | `demo/demo_timecourse_data_analysis.py` |
 | `plot_mpsth_xneuron_trials` | -- | Not ported | caller pop_DA_Uncertainty_v2.m | -- |
 | `plot_mpsth_xsubject` | -- | Not ported (unused/legacy) | no callers | -- |
@@ -138,8 +138,8 @@ Caller lists were found by a text search of `Z:\km_lab\libkm` and `Z:\km_lab\km_
 | `psth2pdidx` | -- | Not ported (unused/legacy) | only used by dead psth2pdcol | -- |
 | `psth2rate` | `libtimeseries/psth2rate.py`: `psth2rate` | Partial | psth2rate.py; no peaktime/peak/dy/sum modes, no trial_rate output | none (may run inside a tested caller) |
 | `psth2time` | `libtimeseries/psth2rate.py`: `psth2time` | Partial | psth2rate.py; no cell-array trigger | none (may run inside a tested caller) |
-| `psth2tuningfunc` | -- | Not ported | caller pop_Eshel2016.m | -- |
-| `psths2array` | -- | Not ported | caller pop_DARampingSU_toAthar.m | -- |
+| `psth2tuningfunc` | `libtimeseries/psth2rate.py`: `psth2tuningfunc` | Full (1:1) | also returns the per-trial rates and remapped grp (MATLAB declares them but never sets them); `remap_array` ported to `libutil/remap_array.py` | `tests/libtimeseries/test_round5.py` |
+| `psths2array` | `libtimeseries/psth2rate.py`: `psths2array` | Partial | debug imagesc panels not drawn; MATLAB's broken length-mismatch error message becomes a ValueError | `tests/libtimeseries/test_round5.py` |
 | `psths2rate` | -- | Not ported (unused/legacy) | stub | -- |
 | `psths2rocarray` | -- | Not ported | caller pop_DARampingSU_toAthar.m | -- |
 | `psthstruct` | -- | Not ported (unused/legacy) | no callers | -- |

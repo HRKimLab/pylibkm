@@ -1128,3 +1128,138 @@ def plot_mpsths_table(
         fig.tight_layout()
 
     return figs, axes, avg_psths, psths_out
+
+
+# --- unitkey2str.m / grp_psth_structs.m / plot_mpsth_xgrp.m -------------
+
+
+def _mat_d(v) -> str:
+    """MATLAB sprintf('%d', v) for the values unit keys hold."""
+    v = float(v)
+    if np.isnan(v):
+        return "NaN"
+    if np.isinf(v):
+        return "Inf" if v > 0 else "-Inf"
+    return str(int(v)) if v == int(v) else f"{v:e}"
+
+
+def unitkey2str(uk):
+    """Port of libutil/unitkey2str.m (numeric-array input).
+
+    Rows of 2/3/4/5 columns become 'm#s#', 'm#s#r#', 'm#s#r1e#u#' or
+    'm#s#r#e#u#' (5 columns with NaN tid and uid -> 'm#s#r#'). NaN prints
+    as 'NaN', as MATLAB's %d does. Always returns a list; MATLAB returns a
+    bare string for a single row.
+    """
+    uk = np.atleast_2d(np.asarray(uk, dtype=float))
+    nc = uk.shape[1]
+    out = []
+    for r in uk:
+        d = [_mat_d(v) for v in r]
+        if nc == 4:
+            out.append(f"m{d[0]}s{d[1]}r1e{d[2]}u{d[3]}")
+        elif nc == 5:
+            if np.isnan(r[3]) and np.isnan(r[4]):
+                out.append(f"m{d[0]}s{d[1]}r{d[2]}")
+            else:
+                out.append(f"m{d[0]}s{d[1]}r{d[2]}e{d[3]}u{d[4]}")
+        elif nc == 3:
+            out.append(f"m{d[0]}s{d[1]}r{d[2]}")
+        elif nc == 2:
+            out.append(f"m{d[0]}s{d[1]}")
+        else:
+            raise ValueError("Unknown key size")
+    return out
+
+
+_GRP_MASK = {
+    "subject": [1, np.nan, np.nan, np.nan, np.nan],
+    "session": [1, 1, np.nan, np.nan, np.nan],
+    "sessiononly": [np.nan, 1, np.nan, np.nan, np.nan],
+    "run": [1, 1, 1, np.nan, np.nan],
+}
+
+
+def grp_psth_structs(cpsth: dict, group_type: str, name_format: str = "unitkey5"):
+    """Port of libtimeseries/grp_psth_structs.m.
+
+    Splits a cPSTH dict by subject/session/sessiononly/run (anything else
+    = per unit), using the unit-key columns the group type keeps. Returns
+    (list of cPSTH dicts, one per group, each sorted like sort_psth_structs;
+    group names). Groups are in sortrows order of the masked keys. Group
+    names keep MATLAB's look, e.g. 'm27s10rNaN' for group_type='session'
+    (unitkey2str on the NaN-masked key).
+
+    MATLAB's `munique` (random-projection unique rows) is replaced by an
+    exact np.unique over rows; the result is sorted afterwards either way.
+    """
+    if name_format != "unitkey5":
+        raise ValueError(f"Unknown name format: {name_format}")
+    names = list(cpsth.keys())
+    keys = str2unitkey5(names)
+    mask = np.asarray(_GRP_MASK.get(group_type, [1, 1, 1, 1, 1]), dtype=float)
+    k = keys * mask
+    k[np.isnan(k)] = -999.998
+    unq = np.unique(k, axis=0)  # np.unique sorts rows lexicographically == sortrows
+    grp_names = unitkey2str(unq * mask)
+
+    groups = []
+    for row in unq:
+        sel = np.flatnonzero(np.all(k == row, axis=1))
+        sub = {names[i]: cpsth[names[i]] for i in sel}
+        s_names, s_psths = sort_psth_structs(sub, name_format)
+        groups.append(dict(zip(s_names, s_psths)))
+    return groups, grp_names
+
+
+def plot_mpsth_xgrp(
+    cpsth,
+    *,
+    group_type: str = "session",
+    name_format: str = "unitkey5",
+    plot_type: str = "line",
+    individual_psths: bool = False,
+    xl=None,
+    gnames=None,
+    cmap=None,
+):
+    """Port of libtimeseries/plot_mpsth_xgrp.m (axis_type='new' only).
+
+    `cpsth` is a cPSTH dict (split with grp_psth_structs) or an already
+    split list of dicts (MATLAB's cell input). One axis per group, stacked
+    vertically, each drawn by plot_mpsths and titled '<group>, n=<#psths>'.
+    Returns (fig, axes, gnames, groups).
+
+    Not ported: `parent_ax` with axis_type 'add'/'attach' (overlay onto
+    another figure's axes; no real caller uses it), `errbar_type`/
+    `smooth_win` (accepted by MATLAB but never used), `set_two_ticks` for
+    more than 30 groups. Like MATLAB, `gnames` given by the caller wins;
+    with list input and no gnames they become 'G1'..'Gn'.
+    """
+    import matplotlib.pyplot as plt
+
+    if isinstance(cpsth, dict):
+        groups, auto_names = grp_psth_structs(cpsth, group_type, name_format)
+    else:
+        groups, auto_names = list(cpsth), []
+    n_g = len(groups)
+    if not gnames:
+        gnames = auto_names or [f"G{i + 1}" for i in range(n_g)]
+
+    fig, axes = plt.subplots(n_g, 1, figsize=(5, max(2.0, 1.8 * n_g)), squeeze=False, sharex=True)
+    axes = axes.ravel()
+    fig.suptitle(f"PSTHs gb {group_type}", fontsize=9)
+    titles = set_mpsth_titles(gnames)
+
+    for i_g, (ax, grp) in enumerate(zip(axes, groups)):
+        plot_mpsths(grp, ax=ax, plot_type=plot_type, individual_psths=individual_psths, cmap=cmap)
+        ax.axvline(0, color="k", linestyle=":", linewidth=0.5)
+        if xl is not None:
+            ax.set_xlim(xl)
+        ax.set_title(f"{titles[i_g]} / , n={len(grp)}", fontsize=8)
+        ax.set_gid(re.sub(r"e[0-9]*u[0-9]*", "", gnames[i_g]))  # MATLAB sets this as the axis Tag
+    for ax in axes[1:-1]:
+        ax.tick_params(labelbottom=False)
+    axes[-1].set_xlabel("Time (s)")
+    fig.tight_layout()
+    return fig, axes, gnames, groups

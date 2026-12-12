@@ -5,6 +5,7 @@
 # protocol_specific/DARamping/pop_DA_Uncertainty.py.
 from __future__ import annotations
 
+import warnings
 from collections import Counter
 
 import numpy as np
@@ -88,3 +89,90 @@ def mpsths2rate(cpsth: dict, trigger, win, func=None) -> np.ndarray:
             continue
         rate[i_f, :] = psth2rate(cpsth[name], trigger, win, func)
     return rate
+
+
+def psth2tuningfunc(psth: Psth, trigger, win, *, grp=None, plot_type: str = "bar", remap=None,
+                    func=None, ax=None):
+    """Port of psth2tuningfunc.m: per-trial response in `win` -> tuning plot.
+
+    Each trial's rate is `func` (default nanmean) over psth.rate_rsp in
+    `win[0] <= x < win[1]`; grp (default psth.grp) is optionally remapped
+    with `remap` = [[old...], [new...]] and the rates are drawn with
+    plot_xyerr ('line') or plot_bargrp ('bar').
+
+    MATLAB declares outputs [hP mean_rate trial_rate] but only ever sets hP
+    (for 'line'), and ignores `sTrigger` and `bTrialData`. Here `trigger`
+    is likewise unused; the function returns (plot result, per-trial
+    rates, grp after remap) so the numbers are usable.
+    """
+    from libpopulation.plotting import plot_bargrp
+    from libpopulation.xy_plots import plot_xyerr
+    from libutil.remap_array import remap_array
+
+    grp = np.asarray(psth.grp if grp is None else grp, dtype=float).ravel()
+    x = np.asarray(psth.x).ravel()
+    b_toi = (x >= win[0]) & (x < win[1])
+    rr = np.atleast_2d(psth.rate_rsp)[:, b_toi]
+    with np.errstate(all="ignore"), warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)
+        rates = np.nanmean(rr, axis=1) if func is None else func(rr, axis=1)
+    if remap is not None:
+        remap = np.asarray(remap, dtype=float)
+        grp = remap_array(grp, remap[0], remap[1])
+    if plot_type == "line":
+        h = plot_xyerr(grp, rates, ax=ax)
+    elif plot_type == "bar":
+        h = plot_bargrp(rates, grp, ax=ax)
+    else:
+        raise ValueError(f"Unknown plot_type: {plot_type}")
+    return h, rates, grp
+
+
+def psths2array(psths: dict, varname: str, dataname, trigger=0, win=(-np.inf, np.inf)):
+    """Port of psths2array.m: serialise one field of many psths into rows.
+
+    For each name in `dataname`, the field `varname` ([n_grp, n_time]) is
+    cut per group to `win` around `trigger` and the groups are joined into
+    one row. Rows are stacked and time bins with any NaN are dropped.
+    Returns (comb_rsp [n_name, n_bin], borders [n_grp] cumulative lengths).
+
+    MATLAB quirks kept: the windows come from psth2time on the *last*
+    psth in `dataname` and apply to all of them; with trigger 0 and an
+    infinite window edge, the edge becomes the shared x range (largest
+    start / smallest end); `borders` are from the last psth and count
+    bins before the NaN-column removal. Not ported: the two debug
+    `imagesc` panels MATLAB draws; MATLAB's mismatched-length error
+    message itself errors (undefined `len`/`nSerLen`), here it is a
+    ValueError.
+    """
+    names = list(np.atleast_1d(dataname))
+    win = np.asarray(win, dtype=float)
+    mm = np.array([[np.min(psths[n].x), np.max(psths[n].x)] for n in names])
+    _, win_out = psth2time(psths[names[-1]], trigger, win)
+    is_zero = not isinstance(trigger, str) and np.size(trigger) == 1 and float(trigger) == 0
+    if is_zero and np.isinf(win[0]):
+        win_out[:, 0] = mm[:, 0].max()
+    if is_zero and np.isinf(win[1]):
+        win_out[:, 1] = mm[:, 1].min()
+
+    rows, n_len, borders = [], None, None
+    for n in names:
+        p = psths[n]
+        x = np.asarray(p.x).ravel()
+        val = np.atleast_2d(getattr(p, varname))
+        n_g = np.atleast_2d(p.mean).shape[0]
+        parts, borders, tot = [], np.zeros(n_g, dtype=int), 0
+        for i_g in range(n_g):
+            seg = val[i_g, (x >= win_out[i_g, 0]) & (x < win_out[i_g, 1])]
+            parts.append(seg)
+            tot += seg.size
+            borders[i_g] = tot
+        row = np.concatenate(parts)
+        if n_len is None:
+            n_len = row.size
+        elif n_len != row.size:
+            raise ValueError(f"serialized length ({row.size}) of {n} is different from other ({n_len})")
+        rows.append(row)
+    comb = np.vstack(rows).astype(float)
+    comb = comb[:, ~np.isnan(comb).any(axis=0)]
+    return comb, borders

@@ -128,6 +128,11 @@ Dependencies: numpy, scipy, matplotlib, scikit-learn (PCA), pytest.
   `stream2cell`, `stream2rate_md` (`tests/libtimeseries/test_rate_round4.py`,
   `ref_rate_round4.mat`). `stream2cell.m`'s default `@mat2cell` errors in current
   MATLAB, so Python's default returns the raw segment.
+- Round 5 (`tests/libtimeseries/test_round5.py`): `population.py` got `unitkey2str`,
+  `grp_psth_structs` (checked on the 299 real demo lick psths, all group types; group names
+  keep MATLAB's NaN look, e.g. `m27s10rNaN`) and `plot_mpsth_xgrp` (axis_type='new' only);
+  `psth2rate.py` got `psth2tuningfunc` and `psths2array`; new `libutil/remap_array.py`.
+  `pop_JAWS_test.m`'s data file (`Z:\Analysis\2001\...`) no longer exists.
 - `grouping.py` -- `grp2coloridx`: assigns 1-based group ids + colormap from a grouping variable
 - `colors.py` -- `get_cmap` (group colors) and `get_parula_cmap` (MATLAB's default
   `imagesc`/`image()` colormap since R2014b -- not a matplotlib built-in, so the exact
