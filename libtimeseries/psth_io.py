@@ -261,6 +261,35 @@ def load_psth_fpaths(fpaths) -> dict:
     return combined
 
 
+def load_psth_files(filename: str, mids, analysis_root, *filters, verbose: bool = True):
+    """Port of load_psth_files.m: load `<analysis_root>/<mid>/<filename>` for
+    each subject, apply psth filters per file (filter_psth), and combine.
+
+    `analysis_root` is required (MATLAB's global ANALYSIS_ROOT fallback is
+    lab-network config, not ported). Root and subject id are joined with a
+    path separator, so a root without a trailing backslash works (MATLAB's
+    doesn't; open item 3). Returns (comb, mid_list, c_missing, c_inv_psth);
+    mid_list/c_inv_psth are always empty as in MATLAB; c_missing lists
+    dataname filters that matched nothing.
+    """
+    from .psth_ops import combine_psths
+
+    comb, _m, _c, _inv = combine_psths(filename, mids, analysis_root, *filters)
+    dnames = [f for f in filters if isinstance(f, (list, tuple)) and all(isinstance(s, str) for s in f)]
+    fn = Path(filename).stem
+    n_mid = len(np.atleast_1d(mids))
+    c_missing = []
+    if dnames:
+        c_missing = sorted(set(dnames[-1]) - set(comb))
+        if verbose:
+            print(f"combined psths ({fn}) from {n_mid} Subjects, filters ({len(dnames[-1])}), total {len(comb)} psths")
+            if c_missing:
+                print("missing psths: " + " ".join(c_missing))
+    elif verbose:
+        print(f"combined psths ({fn}) from {n_mid} Subjects, total {len(comb)} psths")
+    return comb, [], c_missing, []
+
+
 def load_all_psths(datanames, fname: str, repo_roots: dict[str, str]) -> dict:
     """Port of load_all_psths.m: load specific psths referred to by
     'repo_dataname' strings (e.g. 'HyungGoo2_m213s47r1'), for datasets

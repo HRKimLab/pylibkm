@@ -146,6 +146,11 @@ Dependencies: numpy, scipy, matplotlib, scikit-learn (PCA), pytest.
   `fit_psth.py` (`fit_psth`, `compute_gof`), `population.plot_psth_xcorr` + `corr_pairwise`
   (MATLAB `corr` gives p = 1 on the diagonal). `test_clusters` not ported (needs unported
   cluster_psths options).
+- Round 8 (`tests/libtimeseries/test_round8.py`, `ref_round8.mat`): `psths2rocarray` (MATLAB flattens
+  each `roc_val` condition after condition), `load_psth_files` (`psth_io.py`, wraps `combine_psths`),
+  `plot_mpsth_xneuron_trials` ('psth' only), `resample_psths` (mean+/-SEM plot only, no
+  use_this_psth raster), `draw_errorbar(..., 'patch_tp')`. Only `append_psth` (legacy save) and
+  `test_clusters` remain unported among libtimeseries real-caller files.
 - `grouping.py` -- `grp2coloridx`: assigns 1-based group ids + colormap from a grouping variable
 - `colors.py` -- `get_cmap` (group colors) and `get_parula_cmap` (MATLAB's default
   `imagesc`/`image()` colormap since R2014b -- not a matplotlib built-in, so the exact

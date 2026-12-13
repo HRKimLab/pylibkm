@@ -21,9 +21,8 @@ def _nansem(y, axis=0):
 
 
 def draw_errorbar(x, mean_rsp, sem_rsp, color, errbar_type: str = "line", ax=None):
-    """Port of draw_errorbar.m. 'bar'/'line'/'none'/'patch' implemented
-    (all simple); 'patch_tp' (transparent-vs-opaque cosmetic variant of
-    'patch') is not -- see CLAUDE.md."""
+    """Port of draw_errorbar.m: 'bar'/'line'/'none'/'patch'/'patch_tp'.
+    'patch_tp' is errorbar_patch_transparent.m (a see-through SEM band)."""
     ax = ax or plt.gca()
     x = np.asarray(x, dtype=float)
     mean_rsp = np.asarray(mean_rsp, dtype=float)
@@ -41,6 +40,16 @@ def draw_errorbar(x, mean_rsp, sem_rsp, color, errbar_type: str = "line", ax=Non
         (line,) = ax.plot(x, mean_rsp, color=color)
         if sem_rsp is not None:
             ax.fill_between(x, mean_rsp - sem_rsp, mean_rsp + sem_rsp, color=color, alpha=0.3, linewidth=0)
+        return line
+    elif errbar_type == "patch_tp":
+        # errorbar_patch_transparent.m: patch in the line colour, FaceAlpha 0.3,
+        # no edge; mean line drawn after. Returns the mean line (MATLAB h(1)).
+        x1, m1 = x.ravel(), mean_rsp.ravel()
+        if sem_rsp is not None:
+            e1 = sem_rsp.ravel()
+            ax.fill(np.r_[x1, x1[::-1]], np.r_[m1 + e1, (m1 - e1)[::-1]], color=color, alpha=0.3,
+                    edgecolor="none")
+        (line,) = ax.plot(x1, m1, color=color)
         return line
     elif errbar_type == "line":
         (line,) = ax.plot(x, mean_rsp, color=color, linewidth=1)

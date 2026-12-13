@@ -45,10 +45,10 @@ Caller lists were found by a text search of `Z:\km_lab\libkm` and `Z:\km_lab\km_
 
 | Folder | MATLAB files | Full (1:1) | Partial | Not ported | Not ported (unused/legacy) | Demo script |
 |---|---|---|---|---|---|---|
-| [libtimeseries](#2-libtimeseries-123-matlab-files) | 123 | 61 | 25 | 7 | 29 | 1 |
+| [libtimeseries](#2-libtimeseries-123-matlab-files) | 123 | 64 | 27 | 2 | 29 | 1 |
 | [libpopulation](#3-libpopulation-59-matlab-files) | 59 | 11 | 9 | 8 | 29 | 2 |
 | [libbigtable](#4-libbigtable-38-matlab-files) | 38 | 11 | 3 | 13 | 10 | 1 |
-| **Total** | **220** | **83** | **37** | **28** | **68** | **4** |
+| **Total** | **220** | **86** | **39** | **23** | **68** | **4** |
 
 ## 2. libtimeseries (123 MATLAB files)
 
@@ -79,10 +79,10 @@ Caller lists were found by a text search of `Z:\km_lab\libkm` and `Z:\km_lab\km_
 | `conv2rate` | `libtimeseries/rate.py`: `conv2rate` | Full (1:1) | plot_timecourse.py | `demo/demo_timecourse_data_analysis.py`<br>`tests/libtimeseries/test_vs_matlab.py` |
 | `demo_neural_data_analysis_data_prep` | -- | Demo script |  | -- |
 | `demo_timecourse_data_analysis` | `demo/demo_timecourse_data_analysis.py` | Partial | Parts 3-4 not ported | -- |
-| `draw_errorbar` | `libpopulation/xy_plots.py`: `draw_errorbar` | Partial | libpopulation/xy_plots.py; no 'patch_tp' | none (may run inside a tested caller) |
+| `draw_errorbar` | `libpopulation/xy_plots.py`: `draw_errorbar` | Full (1:1) | all modes incl. 'patch_tp' | `tests/libtimeseries/test_round8.py` |
 | `errorbar_line` | `libpopulation/xy_plots.py`: `draw_errorbar` | Partial | line mode of draw_errorbar; standalone use not covered | none (may run inside a tested caller) |
 | `errorbar_patch_opaque` | `libpopulation/xy_plots.py`: `draw_errorbar` | Full (1:1) | patch mode of draw_errorbar | none (may run inside a tested caller) |
-| `errorbar_patch_transparent` | -- | Not ported | patch_tp mode of draw_errorbar | -- |
+| `errorbar_patch_transparent` | `libpopulation/xy_plots.py`: `draw_errorbar(..., 'patch_tp')` | Full (1:1) | transparent SEM band | `tests/libtimeseries/test_round8.py` |
 | `eval_psths` | `libtimeseries/psth_ops.py`: `eval_psths` | Partial | psth_ops.py; takes a Python callable instead of a MATLAB code string | `tests/libtimeseries/test_psth_ops_round3.py` |
 | `filter_psth` | `libtimeseries/population.py`: `filter_psth` | Full (1:1) | population.py | `tests/libtimeseries/test_population.py` |
 | `filter_psth_by_cond` | `libtimeseries/psth_ops.py`: `filter_psth_by_cond` | Full (1:1) | psth_ops.py; not compared with MATLAB (needs psths with ginfo) | none (may run inside a tested caller) |
@@ -99,7 +99,7 @@ Caller lists were found by a text search of `Z:\km_lab\libkm` and `Z:\km_lab\km_
 | `homogenize_psths_x` | `libtimeseries/psth_ops.py`: `homogenize_psths_x` | Full (1:1) | psth_ops.py; 'union' errors when the target x loses its endpoint to fp drift, same as MATLAB | `tests/libtimeseries/test_psth_ops_round2.py` |
 | `image_continuous_array` | `libtimeseries/plot_timecourse.py`: `image_continuous_array` | Full (1:1) | plot_timecourse.py | none (may run inside a tested caller) |
 | `load_all_psths` | `libtimeseries/psth_io.py`: `load_all_psths` | Partial | psth_io.py; no repo arg, no dataname_torun/bLoaded outputs | none (may run inside a tested caller) |
-| `load_psth_files` | -- | Not ported | lab-network paths | -- |
+| `load_psth_files` | `libtimeseries/psth_io.py`: `load_psth_files` | Partial | analysis_root required (no global ANALYSIS_ROOT); root and mid joined with a separator; psth count matches MATLAB on demo data | `tests/libtimeseries/test_round8.py` |
 | `load_psth_fpaths` | `libtimeseries/psth_io.py`: `load_psth_fpaths` | Full (1:1) | psth_io.py | `libss/demo_analyse_state_space.py`<br>`tests/libss/test_statespace_libss.py`<br>`tests/libtimeseries/test_psth_io.py` |
 | `mark_group_on_plot` | `libtimeseries/plot_timecourse.py`: `mark_group_on_plot` | Partial | simplified overlay axes | none (may run inside a tested caller) |
 | `modify_psth` | `libtimeseries/psth_ops.py`: `modify_psth` | Partial | psth_ops.py; all ops except cropright (broken in MATLAB: dimension mismatch, no callers) | `tests/libtimeseries/test_psth_ops.py` |
@@ -116,7 +116,7 @@ Caller lists were found by a text search of `Z:\km_lab\libkm` and `Z:\km_lab\km_
 | `plot_linesep` | `libtimeseries/plot_utils.py`: `plot_linesep` | Full (1:1) | | `tests/libtimeseries/test_round6.py` |
 | `plot_mpsth_xgrp` | `libtimeseries/population.py`: `plot_mpsth_xgrp` | Partial | axis_type='new' only (parent_ax 'add'/'attach' overlay not ported, no real caller uses it); smoke-tested only (plotting) | `tests/libtimeseries/test_round5.py` |
 | `plot_mpsth_xneuron` | `libtimeseries/population.py`: `plot_mpsth_xneuron` | Partial | population.py; plot_type='psth' only | `demo/demo_timecourse_data_analysis.py` |
-| `plot_mpsth_xneuron_trials` | -- | Not ported | caller pop_DA_Uncertainty_v2.m | -- |
+| `plot_mpsth_xneuron_trials` | `libtimeseries/population.py`: `plot_mpsth_xneuron_trials` | Partial | plot_type 'psth' only ('both' needs use_this_psth); smooth_win/cmap not passed | `tests/libtimeseries/test_round8.py` |
 | `plot_mpsth_xsubject` | -- | Not ported (unused/legacy) | no callers | -- |
 | `plot_mpsths` | `libtimeseries/population.py`: `plot_mpsths` | Full (1:1) | population.py | `demo/demo_timecourse_data_analysis.py` |
 | `plot_mpsths_foreach` | `libtimeseries/population.py`: `plot_mpsths_foreach` | Full (1:1) | population.py | `tests/libtimeseries/test_population.py` |
@@ -145,14 +145,14 @@ Caller lists were found by a text search of `Z:\km_lab\libkm` and `Z:\km_lab\km_
 | `psth2tuningfunc` | `libtimeseries/psth2rate.py`: `psth2tuningfunc` | Full (1:1) | also returns the per-trial rates and remapped grp (MATLAB declares them but never sets them); `remap_array` ported to `libutil/remap_array.py` | `tests/libtimeseries/test_round5.py` |
 | `psths2array` | `libtimeseries/psth2rate.py`: `psths2array` | Partial | debug imagesc panels not drawn; MATLAB's broken length-mismatch error message becomes a ValueError | `tests/libtimeseries/test_round5.py` |
 | `psths2rate` | -- | Not ported (unused/legacy) | stub | -- |
-| `psths2rocarray` | -- | Not ported | caller pop_DARampingSU_toAthar.m | -- |
+| `psths2rocarray` | `libtimeseries/psth2rate.py`: `psths2rocarray` | Full (1:1) | matches MATLAB | `tests/libtimeseries/test_round8.py` |
 | `psthstruct` | -- | Not ported (unused/legacy) | no callers | -- |
 | `psthstruct2rate` | -- | Not ported (unused/legacy) | stub | -- |
 | `quantify_psth_trials` | -- | Not ported (unused/legacy) | no callers | -- |
 | `realign_psth` | `libtimeseries/psth_ops.py`: `realign_psth` | Full (1:1) | psth_ops.py (keeps MATLAB's -2-bin trigger offset from array2array_fixwin) | `tests/libtimeseries/test_psth_ops.py` |
 | `refine_psth` | `libtimeseries/psth_ops.py`: `refine_psth` | Full (1:1) | psth_ops.py (refine_time is a no-op in MATLAB too) | `tests/libtimeseries/test_psth_ops.py` |
 | `remove_empty` | `libtimeseries/population.py`: `remove_empty` | Full (1:1) | population.py | `tests/libtimeseries/test_population.py` |
-| `resample_psths` | -- | Not ported | caller pop_DA_GCaMP_ramping.m | -- |
+| `resample_psths` | `libtimeseries/population.py`: `resample_psths` | Partial | resampling/zscore checked on a deterministic case; plots only mean+/-SEM (MATLAB uses plot_timecourse use_this_psth); numpy RNG | `tests/libtimeseries/test_round8.py` |
 | `sample_trials_psth` | `libtimeseries/psth_ops.py`: `sample_trials_psth` | Full (1:1) | psth_ops.py (numpy RNG, so draws differ from MATLAB's randsample) | `tests/libtimeseries/test_psth_ops.py` |
 | `save_psth` | -- | Not ported (unused/legacy) | superseded by asave_psth | -- |
 | `select_representative_psths` | `libtimeseries/population.py`: `select_representative_psths` | Full (1:1) | population.py | none (may run inside a tested caller) |

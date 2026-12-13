@@ -176,3 +176,26 @@ def psths2array(psths: dict, varname: str, dataname, trigger=0, win=(-np.inf, np
     comb = np.vstack(rows).astype(float)
     comb = comb[:, ~np.isnan(comb).any(axis=0)]
     return comb, borders
+
+
+def psths2rocarray(psths: dict, fn=None, plot: bool = False):
+    """Port of psths2rocarray.m (function named psth2rocarray): stack each
+    psth's `roc_val` [n_cond, n_time] (cropped to the shortest n_time, then
+    flattened condition after condition, as MATLAB's `tmp(:)'` of the transpose does) into one
+    row per psth, and drop columns that contain any NaN. `roc_val` is read as
+    an attribute or dict key. With plot=True shows MATLAB's two imagesc panels
+    (before/after dropping NaN columns)."""
+    fn = list(psths) if fn is None else list(fn)
+    get = lambda p: np.atleast_2d(np.asarray(p["roc_val"] if isinstance(p, dict) else p.roc_val, dtype=float))
+    n_len = min(get(psths[f]).shape[1] for f in fn)
+    rows = [get(psths[f])[:, :n_len].ravel() for f in fn]  # MATLAB tmp(:)' of tmp = roc(:,1:n)' = rows of roc, joined
+    comb = np.vstack(rows)
+    full = comb
+    comb = comb[:, ~np.any(np.isnan(comb), axis=0)]
+    if plot:
+        import matplotlib.pyplot as plt
+
+        fig, axs = plt.subplots(2, 2)
+        axs[0, 0].imshow(full, aspect="auto", interpolation="nearest")
+        axs[1, 0].imshow(comb, aspect="auto", interpolation="nearest")
+    return comb

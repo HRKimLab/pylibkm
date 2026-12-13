@@ -3,7 +3,9 @@
 # sort_psth_structs.m/str2unitkey5.m, adjust_psth_range.m,
 # get_mpsths_events.m, plot_continuous_array.m, set_mpsth_titles.m). See
 # CLAUDE.md for what's intentionally not ported from this category.
+import contextlib
 import dataclasses
+import io
 import re
 import warnings
 
@@ -754,6 +756,99 @@ def plot_mpsth_xneuron(
 
     fig.tight_layout()
     return fig, axes_flat[:n_f], names, psth_list
+
+
+def plot_mpsth_xneuron_trials(cpsth: dict, *, errbar_type: str = "none", xl=None, event_header=None,
+                              n_row=None, n_col=None, plot_type: str = "psth"):
+    """Port of plot_mpsth_xneuron_trials.m, `plot_type='psth'` (default; what
+    its real caller pop_DA_Uncertainty_v2.m uses). One panel per psth, sorted
+    by unit key, titled `<name> / <group labels>` like MATLAB. 'both' needs
+    plot_timecourse's use_this_psth path (not ported) and raises.
+    Returns (fig, axes, psths dict in sorted order)."""
+    if plot_type != "psth":
+        raise NotImplementedError("plot_mpsth_xneuron_trials: only plot_type='psth' is ported")
+    fig, axes, names, psth_list = plot_mpsth_xneuron(cpsth, event_header=event_header, errbar_type=errbar_type,
+                                                    n_row=n_row, n_col=n_col, xl=xl)
+    titles = set_mpsth_titles(names)
+    for ax, t, p in zip(axes, titles, psth_list):
+        gi = getattr(p, "ginfo", None)
+        labels = None
+        if isinstance(gi, dict):
+            labels = gi.get("sParams") or gi.get("grp_label")
+        elif gi is not None:
+            labels = getattr(gi, "sParams", None) or getattr(gi, "grp_label", None)
+        ctr = labels if isinstance(labels, str) else ("".join(f"{s}," for s in np.atleast_1d(labels)) if labels is not None else "")
+        ax.set_title(t + " / " + ("\n" if len(ctr) > 12 else "") + ctr, fontsize=8)
+        ax.set_gid(re.sub(r"e[0-9]*u[0-9]*", "", t))
+    return fig, axes, dict(zip(names, psth_list))
+
+
+def resample_psths(cpsth: dict, n_grps, *, grp_xlim=None, shuffled_pick: bool = False, estimator: str = "zscore",
+                   ax=None, rng=None, plot: bool = True):
+    """Port of resample_psths.m: build a pseudo-population by resampling
+    trials from each psth's `rate_rsp` (sample_trials_psth, `n_grps` trials
+    per group), summing across psths (all-NaN stays NaN) and z-scoring
+    (estimator 'zscore', MATLAB nanstd = ddof 1) or not ('sum').
+
+    Returns (ax, pop_psth, c_missing). pop_psth is compute_avggrp on the
+    resampled trials, plus `event` from get_mpsths_events. MATLAB plots via
+    plot_timecourse's use_this_psth (raster + psth); here only the mean+/-SEM
+    psth is drawn (plot_psma). Draws come from numpy's RNG, not MATLAB's.
+    """
+    from .avggrp import compute_avggrp
+    from .plot_timecourse import plot_psma
+    from .psth_ops import sample_trials_psth
+
+    rng = np.random.default_rng(rng)
+    n_grps = np.atleast_1d(n_grps)
+    names = list(cpsth)
+    x = None
+    for n in names:
+        p = cpsth[n]
+        if np.size(p.gname) != n_grps.size:
+            raise ValueError(f"# of groups in psth {n} ({np.size(p.gname)}) is not same as argument ({n_grps.size})")
+        px = np.asarray(p.x, dtype=float).ravel()
+        x = px if x is None else np.intersect1d(x, px)
+        if grp_xlim is not None:
+            g = np.asarray(grp_xlim, dtype=float)
+            if not (px.min() <= g.min() and px.max() >= g.max()):
+                warnings.warn(f"{n} range is not a subset of grp_xlim")
+    xl = (x.min(), x.max())
+    rsps, grp, c_missing, n_valid = [], None, [], 0
+    for n in names:
+        _x, r, g = sample_trials_psth(cpsth[n], n_grps, xl, shuffled_pick, rng=rng)
+        rsps.append(np.asarray(r, dtype=float))
+        grp = np.asarray(g, dtype=float)
+        if np.all(np.isnan(grp)):
+            print(f"{n} rate_rsp is empty")
+            c_missing.append(n)
+        else:
+            n_valid += 1
+    ar = np.stack(rsps, axis=2)
+    total = np.nansum(ar, axis=2)
+    total[np.all(np.isnan(ar), axis=2)] = np.nan
+    if estimator == "zscore":
+        rate = (total - np.nanmean(total)) / np.nanstd(total, ddof=1)
+    elif estimator == "sum":
+        rate = total
+    else:
+        raise ValueError(f"Unknown estimator: {estimator}")
+
+    with contextlib.redirect_stdout(io.StringIO()):
+        pop = compute_avggrp(x, rate, grp)
+    pop.rate_rsp = rate
+    pop.event = get_mpsths_events(cpsth)
+    first = next((cpsth[n] for n in names if n not in c_missing), None)
+    if first is not None and getattr(first, "ginfo", None) is not None:
+        pop.ginfo = first.ginfo
+    if plot:
+        import matplotlib.pyplot as plt
+
+        ax = ax or plt.figure().gca()
+        plot_psma(pop, ax=ax)
+        ax.set_title(f"Resample from {n_valid}/{len(names)} psths", fontsize=8)
+        ax.set_ylabel(estimator)
+    return ax, pop, c_missing
 
 
 # --- remove_empty.m / cell2psths.m / combine_psth_trials.m ---------------
