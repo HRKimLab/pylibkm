@@ -51,8 +51,8 @@ Caller lists were found by a text search of `Z:\km_lab\libkm` and `Z:\km_lab\km_
 |---|---|---|---|---|---|---|
 | [libtimeseries](#2-libtimeseries-123-matlab-files) | 123 | 64 | 27 | 2 | 29 | 1 |
 | [libpopulation](#3-libpopulation-59-matlab-files) | 59 | 15 | 10 | 3 | 29 | 2 |
-| [libbigtable](#4-libbigtable-38-matlab-files) | 38 | 11 | 3 | 13 | 10 | 1 |
-| **Total** | **220** | **90** | **40** | **18** | **68** | **4** |
+| [libbigtable](#4-libbigtable-38-matlab-files) | 38 | 14 | 6 | 7 | 10 | 1 |
+| **Total** | **220** | **93** | **43** | **12** | **68** | **4** |
 
 ## 2. libtimeseries (123 MATLAB files)
 
@@ -268,12 +268,12 @@ Caller lists were found by a text search of `Z:\km_lab\libkm` and `Z:\km_lab\km_
 | `ReadDataFileHeader` | -- | Not ported | used by legacy LoadTuningCurves | -- |
 | `SaveResults` | `libbigtable/population_data.py`: `save_results` | Full (1:1) | population_data.save_results | `demo/demo_population_analysis_framework.py`<br>`tests/libbigtable/test_bigtable.py` |
 | `StoreResults` | `libbigtable/population_data.py`: `store_results` | Partial | ONE_FILE mode only | `tests/libbigtable/test_bigtable.py` |
-| `TC2array` | -- | Not ported | caller DAOptoStim.m | -- |
-| `WriteData` | -- | Not ported | caller pop_DAWhisking.m | -- |
-| `add_pcd_col` | -- | Not ported | workspace evalin | -- |
+| `TC2array` | `libbigtable/table_utils.py`: `tc2array` | Full (1:1) | matches MATLAB | `tests/libbigtable/test_round10.py` |
+| `WriteData` | `libbigtable/table_utils.py`: `write_data` | Full (1:1) | output bytes match MATLAB (dlmwrite %.5g) | `tests/libbigtable/test_round10.py` |
+| `add_pcd_col` | `libbigtable/table_utils.py`: `add_pcd_col` | Partial | returns a new PopulationData instead of editing the base workspace | `tests/libbigtable/test_round10.py` |
 | `addcol2datfile` | -- | Not ported (unused/legacy) | no callers | -- |
 | `demo_save_results_load_bigtable` | -- | Demo script |  | -- |
-| `generate_header` | -- | Not ported | caller pop_DAWhisking.m | -- |
+| `generate_header` | `libbigtable/table_utils.py`: `generate_header` | Full (1:1) | MATLAB ignores prefix; kept | `tests/libbigtable/test_round10.py` |
 | `get_datanames` | `libbigtable/tabular_dataset.py`: `get_datanames` | Full (1:1) | tabular_dataset.py | `tests/libbigtable/test_bigtable_tabular_dataset.py` |
 | `get_datanames_col` | `libbigtable/tabular_dataset.py`: `get_datanames_col` | Full (1:1) | tabular_dataset.py | `tests/libbigtable/test_bigtable_tabular_dataset.py` |
 | `load_key` | -- | Not ported (unused/legacy) | no callers | -- |
@@ -283,8 +283,8 @@ Caller lists were found by a text search of `Z:\km_lab\libkm` and `Z:\km_lab\km_
 | `pd2cols` | `libbigtable/pd2cols.py`: `pd2cols` | Full (1:1) | pd2cols.py | none (may run inside a tested caller) |
 | `pd2per_animal_sb_session` | `libbigtable/pd2sessiondata.py`: `pd2per_animal_sb_session` | Full (1:1) | pd2sessiondata.py | none (may run inside a tested caller) |
 | `pd2sessiondata` | `libbigtable/pd2sessiondata.py`: `pd2sessiondata` | Full (1:1) | pd2sessiondata.py | none (may run inside a tested caller) |
-| `pd2tb` | -- | Not ported | MATLAB table | -- |
+| `pd2tb` | `libbigtable/table_utils.py`: `pd2tb` | Partial | cell-grid input only (no MATLAB table in/out); values match MATLAB | `tests/libbigtable/test_round10.py` |
 | `save_key` | -- | Not ported | used only by legacy save_psth | -- |
-| `save_table` | -- | Not ported | MATLAB table | -- |
+| `save_table` | `libbigtable/table_utils.py`: `save_table` | Partial | column names + values instead of a table; unitkey/analysis_dir passed in instead of global data | `tests/libbigtable/test_round10.py` |
 | `transfer_beh_to_neurons` | `libbigtable/population_data.py`: `transfer_beh_to_neurons` | Full (1:1) | population_data.py | `tests/libbigtable/test_bigtable.py` |
 | `trim2table` | `libbigtable/tabular_dataset.py`: `load_tabular_dataset_info` | Full (1:1) | folded into load_tabular_dataset_info | `tests/libbigtable/test_bigtable_tabular_dataset.py` |

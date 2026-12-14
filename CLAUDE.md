@@ -154,6 +154,10 @@ Dependencies: numpy, scipy, matplotlib, scikit-learn (PCA), pytest.
 - Round 9 (`tests/libpopulation/test_round9.py`, `ref_round9.mat`): `libpopulation/grouping.py` got
   `grp2cols`, `mgrp2idx`, `normalize_by_grp` (MATLAB itself errors, open item 5 in PORTING_STATUS.md),
   `get_session_filter`; `xy_plots.py` got `plot_mxmygrp`.
+- Round 10 (`tests/libbigtable/test_round10.py`, `ref_round10.mat`, `ref_round10_writedata.txt`): new
+  `libbigtable/table_utils.py` with `write_data` (WriteData.m; dlmwrite rows are %.5g with \n, header \r\n),
+  `generate_header`, `tc2array`, `pd2tb` (cell grid only), `add_pcd_col` (returns a new PopulationData),
+  `save_table` (names + values, via store_results). Legacy 4-key/old-format loaders still unported.
 - `grouping.py` -- `grp2coloridx`: assigns 1-based group ids + colormap from a grouping variable
 - `colors.py` -- `get_cmap` (group colors) and `get_parula_cmap` (MATLAB's default
   `imagesc`/`image()` colormap since R2014b -- not a matplotlib built-in, so the exact
