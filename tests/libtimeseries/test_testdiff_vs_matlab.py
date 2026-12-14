@@ -105,3 +105,33 @@ def test_plot_timecourse_roc2_overlay():
     assert r.psth.roc.shape == (2, r.psth.x.size)
     assert any(a.get_ylabel() == "auROC" for a in r.axes[1].figure.axes)
     plt.close("all")
+
+
+# ref_testdiff_events.mat: real plot_timecourse.m on sample_session.mat aligned to different
+# events, grp=expcond, 'test_diff',1 (+ FDR 0.05 except DA_Reward_noFDR). Keys: x_/pDiff_/pBase_<name>.
+EVENT_CASES = [("DA_VStimOn_FDR", "stream", "da", "VSTIM_ON_CD", -2000, 3000, dict(FDR=0.05)),
+               ("DA_Reward_FDR", "stream", "da", "REWARD_CD", -3000, 3000, dict(FDR=0.05)),
+               ("DA_Reward_noFDR", "stream", "da", "REWARD_CD", -3000, 3000, {}),
+               ("DA_TrialStart_FDR", "stream", "da", "TRIAL_START_CD", -1000, 4000, dict(FDR=0.05)),
+               ("lick_Reward_FDR", "timestamp", "lick", "REWARD_CD", -3000, 3000, dict(FDR=0.05)),
+               ("speed_VStimOff_par_FDR", "stream", "speed", "VSTIM_OFF_CD", -2000, 2000,
+                dict(FDR=0.05, test_type="par"))]
+
+
+@requires_sample
+@pytest.mark.parametrize("name,dt,dk,ev,t0,t1,kw", EVENT_CASES)
+def test_plot_timecourse_events_fdr_match_matlab(name, dt, dk, ev, t0, t1, kw):
+    sys.path.insert(0, str(ROOT / "demo"))
+    from demo_timecourse_data_analysis import load_session
+    from libtimeseries.plot_timecourse import plot_timecourse
+
+    m = loadmat(ROOT / "tests" / "fixtures" / "ref_testdiff_events.mat")
+    _, lick, speed, da, expcond, _, event = load_session()
+    data = dict(da=da, lick=lick, speed=speed)[dk]
+    ps = plot_timecourse(dt, data, event[ev], t0, t1, expcond, test_diff=True, **kw).psth
+    plt.close("all")
+    np.testing.assert_allclose(np.ravel(ps.x), m["x_" + name].ravel(), rtol=0, atol=1e-12)
+    for py, mt in ((np.atleast_2d(ps.pDiff), m["pDiff_" + name]), (np.asarray(ps.pBaseDiff), m["pBase_" + name])):
+        py = np.asarray(py, float)
+        np.testing.assert_array_equal(np.isnan(py), np.isnan(mt))
+        np.testing.assert_allclose(py, mt, rtol=1e-10, atol=1e-12, equal_nan=True)
