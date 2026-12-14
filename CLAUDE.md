@@ -151,6 +151,9 @@ Dependencies: numpy, scipy, matplotlib, scikit-learn (PCA), pytest.
   `plot_mpsth_xneuron_trials` ('psth' only), `resample_psths` (mean+/-SEM plot only, no
   use_this_psth raster), `draw_errorbar(..., 'patch_tp')`. Only `append_psth` (legacy save) and
   `test_clusters` remain unported among libtimeseries real-caller files.
+- Round 9 (`tests/libpopulation/test_round9.py`, `ref_round9.mat`): `libpopulation/grouping.py` got
+  `grp2cols`, `mgrp2idx`, `normalize_by_grp` (MATLAB itself errors, open item 5 in PORTING_STATUS.md),
+  `get_session_filter`; `xy_plots.py` got `plot_mxmygrp`.
 - `grouping.py` -- `grp2coloridx`: assigns 1-based group ids + colormap from a grouping variable
 - `colors.py` -- `get_cmap` (group colors) and `get_parula_cmap` (MATLAB's default
   `imagesc`/`image()` colormap since R2014b -- not a matplotlib built-in, so the exact

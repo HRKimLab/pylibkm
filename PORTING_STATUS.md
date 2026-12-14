@@ -24,6 +24,10 @@ and every intentional deviation from MATLAB is in `CLAUDE.md` ("Scope" and "Know
 >    `x(idx_win_start + p)` where `p` is the 1-based position of the max, so the time is the
 >    bin *after* the peak (and it errors if the peak is the psth's last sample). Used by
 >    `pop_DAWhisking.m`. Python (`libtimeseries/psth_stats.py:test_psth`) copies this.
+> 5. **`normalize_by_grp.m` errors in current MATLAB** (`for iG = 1:gnumel`, but `gnumel` is the
+>    per-group count vector: "Colon operands must be real scalars"). Older MATLAB would have
+>    looped only `1:gnumel(1)`. Python normalizes every group (the evident intent). Caller:
+>    `pop_DARampingSU.m`.
 
 **Porting** column:
 - **Full (1:1)** -- every option/branch of the MATLAB function is ported.
@@ -46,9 +50,9 @@ Caller lists were found by a text search of `Z:\km_lab\libkm` and `Z:\km_lab\km_
 | Folder | MATLAB files | Full (1:1) | Partial | Not ported | Not ported (unused/legacy) | Demo script |
 |---|---|---|---|---|---|---|
 | [libtimeseries](#2-libtimeseries-123-matlab-files) | 123 | 64 | 27 | 2 | 29 | 1 |
-| [libpopulation](#3-libpopulation-59-matlab-files) | 59 | 11 | 9 | 8 | 29 | 2 |
+| [libpopulation](#3-libpopulation-59-matlab-files) | 59 | 15 | 10 | 3 | 29 | 2 |
 | [libbigtable](#4-libbigtable-38-matlab-files) | 38 | 11 | 3 | 13 | 10 | 1 |
-| **Total** | **220** | **86** | **39** | **23** | **68** | **4** |
+| **Total** | **220** | **90** | **40** | **18** | **68** | **4** |
 
 ## 2. libtimeseries (123 MATLAB files)
 
@@ -201,16 +205,16 @@ Caller lists were found by a text search of `Z:\km_lab\libkm` and `Z:\km_lab\km_
 | `disp_multiple_comparison_results` | `libpopulation/plotting.py`: `disp_multiple_comparison_results` | Full (1:1) | plotting.py | none (may run inside a tested caller) |
 | `findcells` | -- | Not ported (unused/legacy) |  | -- |
 | `formatdefaultfig` | -- | Not ported (unused/legacy) |  | -- |
-| `get_session_filter` | -- | Not ported | caller pop_DA_GCaMP_ramping.m | -- |
+| `get_session_filter` | `libpopulation/grouping.py`: `get_session_filter` | Full (1:1) | returns a dict (MATLAB: cell by mid, which errors when an end's mid is beyond every start's) | `tests/libpopulation/test_round9.py` |
 | `gname2legend` | -- | Not ported (unused/legacy) |  | -- |
 | `grp2coloridx` | `libtimeseries/grouping.py`: `grp2coloridx` | Full (1:1) | libtimeseries/grouping.py | none (may run inside a tested caller) |
-| `grp2cols` | -- | Not ported | caller test_loading.m | -- |
+| `grp2cols` | `libpopulation/grouping.py`: `grp2cols` | Full (1:1) | matches MATLAB | `tests/libpopulation/test_round9.py` |
 | `is_sk_member` | `libpopulation/grouping.py`: `is_sk_member` | Full (1:1) | grouping.py | `tests/libpopulation/test_population_plots.py` |
 | `is_uk_member` | `libpopulation/grouping.py`: `is_uk_member` | Full (1:1) | grouping.py | `tests/libpopulation/test_population_plots.py` |
 | `labelcells` | -- | Not ported (unused/legacy) |  | -- |
 | `merge_cols` | -- | Not ported (unused/legacy) |  | -- |
-| `mgrp2idx` | -- | Not ported | needed by plot_mxmygrp | -- |
-| `normalize_by_grp` | -- | Not ported | caller pop_DARampingSU.m | -- |
+| `mgrp2idx` | `libpopulation/grouping.py`: `mgrp2idx` | Full (1:1) | matches MATLAB | `tests/libpopulation/test_round9.py` |
+| `normalize_by_grp` | `libpopulation/grouping.py`: `normalize_by_grp` | Full (1:1) | MATLAB errors (`1:gnumel` with a vector, open item 5); ports the intended per-group loop | `tests/libpopulation/test_round9.py` |
 | `num2bingrp` | -- | Not ported (unused/legacy) |  | -- |
 | `opendata` | -- | Not ported (unused/legacy) |  | -- |
 | `plot_bargrp` | `libpopulation/plotting.py`: `plot_bargrp` | Partial | nonparametric only | `demo/demo_population_analysis_framework.py`<br>`demo/demo_population_functions.py`<br>`tests/libpopulation/test_population_plots.py` |
@@ -220,7 +224,7 @@ Caller lists were found by a text search of `Z:\km_lab\libkm` and `Z:\km_lab\km_
 | `plot_histsig` | `libpopulation/plotting.py`: `plot_histsig` | Partial | nonparametric only | `demo/demo_population_functions.py`<br>`tests/libpopulation/test_population_plots.py` |
 | `plot_matrix09` | -- | Not ported (unused/legacy) |  | -- |
 | `plot_multiple_xmyerr` | -- | Not ported (unused/legacy) |  | -- |
-| `plot_mxmygrp` | -- | Not ported | no live caller | -- |
+| `plot_mxmygrp` | `libpopulation/xy_plots.py`: `plot_mxmygrp` | Partial | NaN-group rows dropped from x/y too (MATLAB misaligns); jet colors approximated | `tests/libpopulation/test_round9.py` |
 | `plot_mxmygrp_tr` | `libtimeseries/plotting.py`: `plot_mxmygrp_tr` | Full (1:1) | libtimeseries/plotting.py | none (may run inside a tested caller) |
 | `plot_outcome_grp` | -- | Not ported (unused/legacy) |  | -- |
 | `plot_psychometric` | -- | Not ported (unused/legacy) |  | -- |

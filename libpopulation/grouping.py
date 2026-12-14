@@ -169,3 +169,93 @@ def is_uk_member(unitkeys, unit_filter, str2key_func=None) -> np.ndarray:
     diff = uk[:, None, :] - unit_filter[None, :, :]
     match = (diff == 0) | np.isnan(unit_filter)[None, :, :]
     return match.all(axis=2).any(axis=1)
+
+
+def grp2cols(x, grp, verbose: bool = True) -> np.ndarray:
+    """Port of grp2cols.m (inverse of cols2grp): column vector x + group
+    variable -> [n_obs, n_group] matrix, one column per sorted group value,
+    each column top-filled with that group's non-NaN values and NaN-padded;
+    rows that are all NaN are dropped."""
+    x = np.asarray(x, dtype=float).ravel()
+    grpid, gname = grp2idx(grp)
+    grpid = grpid.ravel()
+    n_tot = x.size
+    bv = ~np.isnan(x) & ~np.isnan(grpid)
+    x, grpid = x[bv], grpid[bv]
+    data = np.full((x.size, gname.size), np.nan)
+    for i_g in range(gname.size):
+        v = x[grpid == i_g + 1]
+        data[: v.size, i_g] = v
+    data = data[~np.all(np.isnan(data), axis=1)]
+    if verbose:
+        print(f"{n_tot} - {n_tot - x.size} (NaNs) = [" + "".join(f"{n} " for n in np.sum(~np.isnan(data), 0)) + "]")
+    return data
+
+
+def mgrp2idx(grp):
+    """Port of mgrp2idx.m: row-wise group index for a numeric [n, k] group
+    matrix. Returns (grpidx 1-based [n] with 0 for no match, u_grp sorted
+    unique rows, labels like '0.50  1.00')."""
+    g = np.atleast_2d(np.asarray(grp, dtype=float))
+    if g.shape[0] == 1 and np.ndim(grp) == 1:
+        g = g.T
+    u_grp = np.unique(g, axis=0)  # unique + sortrows
+    idx = np.zeros(g.shape[0])
+    for i, row in enumerate(g):
+        hit = np.flatnonzero(np.all(u_grp == row, axis=1))
+        if hit.size:
+            idx[i] = hit[0] + 1
+    labels = ["  ".join(f"{v:.2f}" for v in row) for row in u_grp]
+    return idx, u_grp, labels
+
+
+def normalize_by_grp(x, grp, method: str = "zscore", grp_lim: int = 20) -> np.ndarray:
+    """Port of normalize_by_grp.m: z-score ('zscore', std ddof=1, NaN in a
+    group makes that group all NaN like MATLAB's zscore) or mean-subtract
+    ('subtract_mean', nanmean) x within each group; rows with NaN grp unchanged.
+
+    MATLAB loops `for iG = 1:gnumel`, but gnumel is the vector of per-group
+    counts, so current MATLAB errors ('Colon operands must be real scalars').
+    This port loops over every group, the evident intent.
+    """
+    from libtimeseries.grouping import grp2coloridx
+
+    x = np.array(x, dtype=float).ravel()
+    gi = np.asarray(grp2coloridx(np.asarray(grp, dtype=float).ravel(), grp_lim).grp_idx, dtype=float).ravel()
+    for i_g in np.unique(gi[~np.isnan(gi)]):
+        b = gi == i_g
+        if method == "zscore":
+            v = x[b]
+            x[b] = (v - v.mean()) / v.std(ddof=1)
+        elif method == "subtract_mean":
+            x[b] = x[b] - np.nanmean(x[b])
+        else:
+            raise ValueError(f"Unknown method: {method}")
+    return x
+
+
+def get_session_filter(c_start, c_end, verbose: bool = True) -> dict:
+    """Port of get_session_filter.m: {mid: session id(s)} from start/end
+    datanames ('m<mid>s<sid>r<rid>'). A start gives mid -> sid; an end with
+    a later sid turns it into the range sid_start..sid_end (an end alone
+    gives just its sid; an earlier end is ignored), as in MATLAB. MATLAB
+    returns a cell indexed by mid and errors when an end's mid is beyond
+    every start's mid; a dict has no such limit."""
+    def parse(s):
+        m = re.match(r"m(\d+)s(\d+)r(\d+)", s)
+        return int(m.group(1)), int(m.group(2))
+
+    sess: dict = {}
+    for s in c_start:
+        mid, sid = parse(s)
+        sess[mid] = sid
+    for s in c_end:
+        mid, sid = parse(s)
+        if mid not in sess:
+            sess[mid] = sid
+        elif np.max(sess[mid]) < sid and np.ndim(sess[mid]) == 0:
+            sess[mid] = list(range(sess[mid], sid + 1))
+    if verbose:
+        for mid in sorted(sess):
+            print(f"m{mid}\t: [" + "".join(f"{v} " for v in np.atleast_1d(sess[mid])) + "]")
+    return sess

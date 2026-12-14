@@ -199,3 +199,33 @@ def plot_xmyerr(
     draw_errorbar(x, m_y, sem_y, _darker(c, 3), errbar_type, ax=ax)
     ax.set_title(f"N={int(np.min(n_t))}-{int(np.max(n_t))}, med={float(np.median(n_t)):.1f}")
     return m_y, sem_y
+
+
+def plot_mxmygrp(x, y, grp=None, sline: str = "-", ax=None):
+    """Port of plot_mxmygrp.m: plot each row of x against the same row of y,
+    colored by row group (jet colormap, groups from mgrp2idx), legend per
+    group. Rows whose grp is all NaN are dropped (MATLAB drops them from grp
+    only, which misaligns x/y rows when any are NaN; here x/y are dropped too).
+    Returns (handles, u_grp)."""
+    from matplotlib import colormaps
+
+    from .grouping import mgrp2idx
+
+    ax = ax or plt.gca()
+    x, y = np.atleast_2d(np.asarray(x, dtype=float)), np.atleast_2d(np.asarray(y, dtype=float))
+    if x.shape[1] != y.shape[1]:
+        raise ValueError(f"size(x,2): {x.shape[1]} should be same as size(y,2): {y.shape[1]}")
+    grp = np.ones((x.shape[0], 1)) if grp is None else np.asarray(grp, dtype=float).reshape(y.shape[0], -1)
+    bv = np.any(~np.isnan(grp), axis=1)
+    x, y = x[bv], y[bv]
+    gi, u_grp, labels = mgrp2idx(grp[bv])
+    n = u_grp.shape[0]
+    cmap = colormaps["jet"](np.linspace(0, 1, n)) if n > 1 else colormaps["jet"]([0.0])
+    ax.cla()
+    handles = []
+    for i_g in range(1, n + 1):
+        b = gi == i_g
+        lines = ax.plot(x[b].T, y[b].T, sline, color=cmap[i_g - 1][:3])
+        handles.append(lines[0] if lines else None)
+    ax.legend([h for h in handles if h is not None], [l for h, l in zip(handles, labels) if h is not None])
+    return handles, u_grp
