@@ -45,6 +45,14 @@ calls the function by name, although it may still run inside a tested caller (fo
 
 Caller lists were found by a text search of `Z:\km_lab\libkm` and `Z:\km_lab\km_internal`.
 
+## TODO (low priority, HRK 2026-12-14)
+
+The remaining "Not ported" files are not important; left here for later.
+
+- [ ] `test_clusters` (libtimeseries) -- needs unported `cluster_psths` options.
+- [ ] `DistributeNeuronMap` (libpopulation) -- no-op on real data.
+- [ ] `DistributeNeuronMap5Key` (libpopulation) -- marked untested in MATLAB itself.
+
 ## 1. Summary
 
 | Folder | MATLAB files | Full (1:1) | Partial | Not ported | Not ported (unused/legacy) | Demo script |
