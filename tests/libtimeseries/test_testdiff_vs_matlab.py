@@ -135,3 +135,26 @@ def test_plot_timecourse_events_fdr_match_matlab(name, dt, dk, ev, t0, t1, kw):
         py = np.asarray(py, float)
         np.testing.assert_array_equal(np.isnan(py), np.isnan(mt))
         np.testing.assert_allclose(py, mt, rtol=1e-10, atol=1e-12, equal_nan=True)
+
+
+# ref_mpsths_testdiff.mat: real plot_mpsths.m on GCaMP_TrialOn.mat (8 sessions, 3 groups);
+# case 1 = defaults (test_diff=1, nonpar, paired -> friedman), case 2 = test_type 'par',
+# x_base [-1 0] (paired -> anova_rm).
+GCAMP = Path(r"Z:\km_lab\libkm\libtimeseries\GCaMP_TrialOn.mat")
+
+
+@pytest.mark.skipif(not GCAMP.exists(), reason="GCaMP_TrialOn.mat not reachable")
+@pytest.mark.parametrize("k,kw", [(1, {}), (2, dict(test_type="par", x_base=[-1, 0]))])
+def test_plot_mpsths_test_diff_matches_matlab(k, kw):
+    sys.path.insert(0, str(ROOT / "demo"))
+    from demo_timecourse_data_analysis import load_gcamp_population
+    from libtimeseries.population import plot_mpsths
+
+    m = loadmat(ROOT / "tests" / "fixtures" / "ref_mpsths_testdiff.mat")
+    a, _ = plot_mpsths(load_gcamp_population(), **kw)
+    plt.close("all")
+    np.testing.assert_allclose(np.ravel(a.x), m[f"x{k}"].ravel(), rtol=0, atol=1e-12)
+    for py, mt in ((np.atleast_2d(a.pDiff), m[f"pDiff{k}"]), (np.asarray(a.pBaseDiff), m[f"pBase{k}"])):
+        py = np.asarray(py, float)
+        np.testing.assert_array_equal(np.isnan(py), np.isnan(mt))
+        np.testing.assert_allclose(py, mt, rtol=1e-10, atol=1e-12, equal_nan=True)

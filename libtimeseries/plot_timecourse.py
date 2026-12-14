@@ -11,6 +11,7 @@ from .avggrp import Psth, compute_avggrp
 from .colors import get_parula_cmap
 from .grouping import grp2coloridx
 from .rate import compute_rate, conv2rate
+from libpopulation.xy_plots import draw_errorbar
 
 _EVENT_COLORS = ["r", "g", "m", "c", "y", "k"] * 3  # cycles with _EVENT_MARKERS below
 _EVENT_MARKERS = ["x", "x", "x", "x", "x", "x", "+", "+", "+", "+", "+", "+", "v", "v", "v", "v", "v", "v"]
@@ -538,14 +539,8 @@ def plot_psma(
 
         color = cmap[i0]
         xv, mv, sv = x[is_valid], mean_rate[i0, is_valid], psth.sem[i0, is_valid]
-        if eb_type == "patch":
-            (line,) = ax.plot(xv, mv, color=color)
-            ax.fill_between(xv, mv - sv, mv + sv, color=color, alpha=0.3, linewidth=0)
-        elif eb_type == "none":
-            (line,) = ax.plot(xv, mv, color=color)
-        else:  # 'line'/'bar' -- plain errorbar fallback
-            eb = ax.errorbar(xv, mv, yerr=sv, color=color)
-            line = eb.lines[0]
+        # plot_psma.m:124 -> draw_errorbar.m (libpopulation/xy_plots.py port)
+        line = draw_errorbar(xv, mv, sv, color, eb_type, ax)
         handles[int(i_g)] = (line, str(psth.gname[i0]))
 
     xl, yl = get_plot_range(psth)
@@ -620,6 +615,37 @@ def _sort_trial_order(grp, trigger):
     return np.lexsort(keys)
 
 
+# plot_timecourse.m options (lines 78-123) that have no Python equivalent yet.
+# Passing any of them raises instead of being silently ignored.
+_UNPORTED_PLOT_TIMECOURSE_OPTIONS = (
+    "bPlotRawCh", "estimator", "psth_type", "hist_bin", "errbar_crit", "psth_legend",
+    "show_legend", "adj_xl", "parent_panel", "split_v", "lick", "legend_gnum", "use_this_psth",
+    "base_rsp", "raster_size", "convert", "set_lim", "grp_xlim", "show_colorbar", "event_ts",
+    "b_valid", "test_timediff",
+)
+
+
+def _check_plot_timecourse_options(unported, plot_type, event_on_raster, errbar_type):
+    """Raise for any MATLAB option or option value plot_timecourse does not implement,
+    so a caller never gets a plot that quietly ignores what it asked for."""
+    for name in unported:
+        if name in _UNPORTED_PLOT_TIMECOURSE_OPTIONS:
+            raise NotImplementedError(
+                f"plot_timecourse: MATLAB option {name!r} is not ported (see PORTING_STATUS.md)")
+        raise TypeError(f"plot_timecourse() got an unexpected keyword argument {name!r}")
+    if plot_type in ("raster", "psth"):
+        raise NotImplementedError(f"plot_timecourse: plot_type={plot_type!r} is not ported ('both'/'none' only)")
+    if plot_type not in ("both", "none"):
+        raise ValueError(f"Unknown plot_type: {plot_type}")
+    if event_on_raster == "line":
+        raise NotImplementedError(
+            "plot_timecourse: event_on_raster='line' (plot_line_events_on_raster.m) is not ported; use 'dot'")
+    if event_on_raster != "dot":
+        raise ValueError(f"Unknown event_on_raster: {event_on_raster}")
+    if errbar_type not in ("patch", "patch_tp", "line", "bar", "none"):
+        raise ValueError(f"Unknown errbar_type: {errbar_type}")
+
+
 def plot_timecourse(
     data_type,
     ts_resp,
@@ -654,6 +680,7 @@ def plot_timecourse(
     roc=0,
     roc_base_grpid=None,
     FDR=None,
+    **unported,
 ):
     """Port of libtimeseries/plot_timecourse.m (non-MD single-channel raster+PSTH).
 
@@ -679,6 +706,8 @@ def plot_timecourse(
     overlay, `use_this_psth` reuse.
     """
     import matplotlib.pyplot as plt
+
+    _check_plot_timecourse_options(unported, plot_type, event_on_raster, errbar_type)
 
     trigger = np.asarray(trigger, dtype=float).ravel()
     n_trial = trigger.size

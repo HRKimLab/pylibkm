@@ -99,8 +99,11 @@ def compute_rate(
     distance_edge=None,
     array_rsp=None,
     x=None,
+    **unported,
 ):
     """Port of libtimeseries/compute_rate.m (non-MD, single-channel).
+
+    MATLAB's `bPlotRawCh` (debug plot of the raw channel) is not ported and raises.
 
     Covers every data_type branch of the MATLAB source: numeric (covariate
     binning), 'timestamp', 'stream'/'stream_2D', 'stream_lineplot'.
@@ -140,6 +143,9 @@ def compute_rate(
     array_rsp : array [nTrial, nTime], before smoothing
     base_rate : array [nTrial] or None
     """
+    from ._unported import raise_if_unported
+
+    raise_if_unported("compute_rate", unported, ("bPlotRawCh",))
     trigger = np.asarray(trigger, dtype=float).ravel()
     n_trial = trigger.size
     b_plot_raw_ch = False

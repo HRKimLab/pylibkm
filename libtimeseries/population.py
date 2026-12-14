@@ -545,6 +545,19 @@ def select_representative_psths(psths: dict, per_subject: int) -> tuple[dict, in
     return out, int(unq_mids.size)
 
 
+# plot_mpsths.m options with no Python equivalent (raise if passed).
+_UNPORTED_PLOT_MPSTHS_OPTIONS = (
+    "y_sigmark", "pct_basediff", "individual_events", "line_color", "smooth_win", "h_psth", "avg_grp",
+    "tag_grp", "sort_by_grp", "norm_method", "psth_sort_format", "legend_gnum", "auto_filter_x",
+    "color_event_by_grp", "check_event_timing", "use_subgrp_psths", "grp_order_only",
+)
+
+# plot_mpsth_xneuron.m options with no Python equivalent (raise if passed).
+_UNPORTED_PLOT_MPSTH_XNEURON_OPTIONS = (
+    "parent_panel", "parent_ax", "axis_type", "cmap", "smooth_win", "x_ref", "y_ref", "fig_title",
+)
+
+
 def plot_mpsths(
     cpsth: dict,
     *,
@@ -566,13 +579,19 @@ def plot_mpsths(
     per_subject: int | None = None,
     grp_xlim=None,
     cmap=None,
+    test_diff: bool = True,
+    test_type: str = "nonpar",
+    x_base=-1.0,
+    mark_diff: bool = False,
+    **unported,
 ):
-    """Port of libtimeseries/plot_mpsths.m. Statistical testing
-    (test_diff/test_timediff/btw_grp_test='paired'/x_base, which MATLAB's
-    version passes to compute_avggrp) is dropped -- this port's
-    compute_avggrp never implements it, consistent with the existing
-    scope decision (see CLAUDE.md); the mean/SEM this function displays
-    doesn't depend on it.
+    """Port of libtimeseries/plot_mpsths.m.
+
+    `test_diff` (default True, like MATLAB) runs compute_avggrp's tests on
+    the per-session group means with btw_grp_test='paired' and test_bin=1
+    (plot_mpsths.m:239-240), filling avg_psth.pDiff/pBaseDiff; `mark_diff`
+    (default False, like MATLAB) draws them. MATLAB options listed in
+    _UNPORTED_PLOT_MPSTHS_OPTIONS raise NotImplementedError.
 
     `per_subject` (see select_representative_psths) picks the first N
     psths per subject before averaging, to avoid pseudo-replication when
@@ -594,6 +613,12 @@ def plot_mpsths(
     gP.cs.autumn`), so the rendered group colors match MATLAB's.
     """
     import matplotlib.pyplot as plt
+
+    from ._unported import raise_if_unported
+
+    raise_if_unported("plot_mpsths", unported, _UNPORTED_PLOT_MPSTHS_OPTIONS)
+    if plot_type not in ("line", "image"):
+        raise ValueError(f"Unknown plot_type: {plot_type}")
 
     if ax is None:
         _, ax = plt.subplots()
@@ -659,7 +684,9 @@ def plot_mpsths(
             base_rate = np.nanmean(comb_means[:, b_win], axis=1)
         comb_means = comb_means - base_rate[:, None]
 
-    avg_psth = compute_avggrp(x, comb_means, comb_grp, grp_lim=grp_lim)
+    # paired between sessions, every timepoint (plot_mpsths.m:239-240)
+    avg_psth = compute_avggrp(x, comb_means, comb_grp, grp_lim=grp_lim, test_diff=test_diff, test_bin=1,
+                              x_base=x_base, test_type=test_type, btw_grp_test="paired")
 
     for p in psth_list:
         if p.ginfo is not None:
@@ -678,6 +705,7 @@ def plot_mpsths(
             event_header=event_header,
             subsample_x=subsample_x,
             grp_xlim=grp_xlim,
+            mark_diff=mark_diff,
         )
         ax.axvline(0, color="k", linestyle=":", linewidth=0.5)
         ax.axhline(0, color="k", linestyle=":", linewidth=0.5)
@@ -720,13 +748,24 @@ def plot_mpsth_xneuron(
     n_col: int | None = None,
     n_row: int | None = None,
     xl=None,
+    plot_type: str = "psth",
+    **unported,
 ):
     """Port of libtimeseries/plot_mpsth_xneuron.m -- `plot_type='psth'`
     only (the default, and what the demo uses). `plot_type='both'` needs
     plot_timecourse's `use_this_psth` reuse path, out of scope (see
-    plot_timecourse.py's own scope notes).
+    plot_timecourse.py's own scope notes) and raises, as do the MATLAB
+    options in _UNPORTED_PLOT_MPSTH_XNEURON_OPTIONS.
     """
     import matplotlib.pyplot as plt
+
+    from ._unported import raise_if_unported
+
+    raise_if_unported("plot_mpsth_xneuron", unported, _UNPORTED_PLOT_MPSTH_XNEURON_OPTIONS)
+    if plot_type == "both":
+        raise NotImplementedError("plot_mpsth_xneuron: plot_type='both' is not ported (needs use_this_psth)")
+    if plot_type != "psth":
+        raise ValueError(f"Unknown plot_type: {plot_type}")
 
     names, psth_list = sort_psth_structs(cpsth)
     n_f = len(names)
