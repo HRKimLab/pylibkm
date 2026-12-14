@@ -650,8 +650,14 @@ def plot_timecourse(
     btw_grp_test: str = "unpaired",
     x_base=(-1.0, 0.0),
     mark_diff: bool = True,
+    test_bin: int = 10,
 ):
     """Port of libtimeseries/plot_timecourse.m (non-MD single-channel raster+PSTH).
+
+    `test_bin` (samples between tested timepoints, before `resample_bin`
+    downsampling) defaults to 10 like plot_timecourse.m:84. MATLAB always
+    passes it to compute_avggrp, so compute_avggrp's own 0.1 s fallback is
+    never used from here (validated against MATLAB, ref_testdiff.mat).
 
     `test_diff`/`test_type`/`btw_grp_test`/`x_base` are forwarded to
     `compute_avggrp` (now ported, see its own docstring for exactly what
@@ -700,6 +706,7 @@ def plot_timecourse(
     psth = compute_avggrp(
         x, rate_rsp, grp, grp_lim=grp_lim, valid_x_crit=valid_x_crit, resample_bin=resample_bin,
         test_diff=test_diff, test_type=test_type, btw_grp_test=btw_grp_test, x_base=x_base,
+        test_bin=test_bin,
     )
     psth.array_rsp = array_rsp
     if isinstance(data_type, str) and data_type == "timestamp":

@@ -78,7 +78,7 @@ The remaining "Not ported" files are not important; left here for later.
 | `combine_matfile` | `libtimeseries/psth_ops.py`: `combine_psths` | Full (1:1) | psth_ops.combine_psths; analysis_root is an argument (MATLAB uses global gC); fixes MATLAB's undefined fn{iD} in the duplicate-psth warning | `tests/libtimeseries/test_psth_ops_round2.py`<br>`tests/libtimeseries/test_psth_ops_round3.py` |
 | `combine_psth_trials` | `libtimeseries/population.py`: `combine_psth_trials` | Partial | population.py; subset used by real callers | `tests/libtimeseries/test_population.py` |
 | `combine_psths` | -- | Not ported (unused/legacy) | duplicate of combine_matfile, no callers | -- |
-| `compute_avggrp` | `libtimeseries/avggrp.py`: `compute_avggrp` | Partial | avggrp.py; no anova_rm/test_timediff/ROC/FDR | `tests/libtimeseries/test_avggrp_test_diff.py`<br>`tests/libtimeseries/test_psth_io.py`<br>`tests/libtimeseries/test_psth_ops.py`<br>`tests/libtimeseries/test_psth_ops_round2.py`<br>`tests/libtimeseries/test_psth_ops_round3.py`<br>`tests/libtimeseries/test_vs_matlab.py` |
+| `compute_avggrp` | `libtimeseries/avggrp.py`: `compute_avggrp` | Partial | avggrp.py; no anova_rm/test_timediff/ROC/FDR | `tests/libtimeseries/test_avggrp_test_diff.py`<br>`tests/libtimeseries/test_testdiff_vs_matlab.py`<br>`tests/libtimeseries/test_psth_io.py`<br>`tests/libtimeseries/test_psth_ops.py`<br>`tests/libtimeseries/test_psth_ops_round2.py`<br>`tests/libtimeseries/test_psth_ops_round3.py`<br>`tests/libtimeseries/test_vs_matlab.py` |
 | `compute_avggrpMD` | -- | Not ported (unused/legacy) | superseded by compute_avggrpTNC | -- |
 | `compute_avggrpTCN` | -- | Not ported (unused/legacy) | superseded by compute_avggrpTNC | -- |
 | `compute_avggrpTNC` | `libtimeseries/avggrp.py`: `compute_avggrp_tnc` | Partial | avggrp.compute_avggrp_tnc; no stats | `tests/libtimeseries/test_vs_matlab.py` |
@@ -143,7 +143,7 @@ The remaining "Not ported" files are not important; left here for later.
 | `plot_psth_xcorr` | `libtimeseries/population.py`: `plot_psth_xcorr` | Partial | correlation matrix (r, p) matches MATLAB `corr(...,'rows','pairwise')`; the average panel ignores `grp` (our plot_mpsths has no avg_grp) | `tests/libtimeseries/test_round7.py` |
 | `plot_raster_array` | `libtimeseries/plot_timecourse.py`: `plot_raster_array` | Full (1:1) | plot_timecourse.py | `tests/libutil/test_libutil_drawrefs.py` |
 | `plot_session_timecourse` | -- | Not ported (unused/legacy) | only deprecated caller | -- |
-| `plot_timecourse` | `libtimeseries/plot_timecourse.py`: `plot_timecourse` | Partial | plot_timecourse.py; no stream_2D/hist/lick/use_this_psth/FDR | `demo/demo_timecourse_data_analysis.py`<br>`tests/libpopulation/test_population_plots.py`<br>`tests/libutil/test_libutil_drawrefs.py` |
+| `plot_timecourse` | `libtimeseries/plot_timecourse.py`: `plot_timecourse` | Partial | plot_timecourse.py; no stream_2D/hist/lick/use_this_psth/FDR | `tests/libtimeseries/test_testdiff_vs_matlab.py`<br>`demo/demo_timecourse_data_analysis.py`<br>`tests/libpopulation/test_population_plots.py`<br>`tests/libutil/test_libutil_drawrefs.py` |
 | `plot_timecourseMD` | `libtimeseries/timecourse.py`: `plot_timecourse_md` | Partial | timecourse.plot_timecourse_md; stream only | `libss/demo_analyse_state_space.py` |
 | `plot_tuningfunc` | -- | Not ported (unused/legacy) | no callers | -- |
 | `plotraster_array` | -- | Not ported (unused/legacy) | no callers (plot_raster_array.m is the live one) | -- |

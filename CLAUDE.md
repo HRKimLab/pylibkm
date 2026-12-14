@@ -449,12 +449,13 @@ design decisions.
   `anova_rm` -- real MATLAB's own comment flags it as "not tested thoroughly," and it's a small,
   narrow branch not worth the Statistics-Toolbox-parity effort yet), `test_timediff` (3-way `anovan`,
   `p2` stays `NaN` so `plot_psma`'s p-value-text branch never fires either), `roc` (`auROC`), and
-  Benjamini-Hochberg FDR correction (`fdr_bh`). **Not yet validated against a real MATLAB fixture** --
-  covered only by `tests/libtimeseries/test_avggrp_test_diff.py`'s synthetic-data structural/known-ground-truth
-  tests (a real injected group difference is detected; identical groups mostly aren't) -- the planned
-  real-MATLAB comparison round was interrupted mid-session by the MATLAB MCP engine becoming
-  unresponsive (an external tool outage, not a code issue) and hasn't been completed yet. Treat this
-  specific feature as unverified until that validation happens.
+  Benjamini-Hochberg FDR correction (`fdr_bh`). **Validated against real MATLAB (2026-12-15)**:
+  `tests/libtimeseries/test_testdiff_vs_matlab.py` / `ref_testdiff.mat` (demo cases 04 'stream' and 14
+  position covariate, `sample_session.mat`) -- pDiff/pBaseDiff match to ~1e-14 with identical NaN
+  pattern. This caught two bugs: `plot_timecourse` did not pass MATLAB's `test_bin=10`
+  (plot_timecourse.m:84) to `compute_avggrp`, so the wrong timepoints were tested; and
+  `signrank` returned NaN (scipy, N>15) where MATLAB returns p=1 for all-zero differences.
+  Still synthetic-only: the par/paired branches (`test_avggrp_test_diff.py`).
 - `plot_timecourse.m`'s raster+PSTH plotting **is now ported** (`plot_timecourse.py`,
   covering `data_type` in `{'timestamp', 'stream', numeric-covariate}`), including the
   significance overlay above. Still not carried over:

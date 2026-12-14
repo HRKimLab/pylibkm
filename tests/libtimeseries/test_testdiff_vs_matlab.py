@@ -1,0 +1,49 @@
+"""plot_timecourse(..., test_diff=True) vs real MATLAB.
+
+ref_testdiff.mat: psth.x/pDiff/pBaseDiff from the real plot_timecourse.m on
+sample_session.mat, demo_timecourse_data_analysis.m lines 118 (case 04,
+'stream') and 267 (case 14, position covariate), both with 'test_diff', 1.
+"""
+import sys
+from pathlib import Path
+
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import numpy as np
+import pytest
+from scipy.io import loadmat
+
+ROOT = Path(__file__).resolve().parents[2]
+FIX = ROOT / "tests" / "fixtures" / "ref_testdiff.mat"
+SAMPLE = Path(r"Z:\km_lab\libkm\libtimeseries\sample_session.mat")
+
+requires_sample = pytest.mark.skipif(not SAMPLE.exists(), reason="sample_session.mat not reachable")
+
+
+@requires_sample
+@pytest.mark.parametrize("tag", ["04", "14"])
+def test_test_diff_matches_matlab(tag):
+    sys.path.insert(0, str(ROOT / "demo"))
+    from demo_timecourse_data_analysis import load_session
+    from libtimeseries.plot_timecourse import plot_timecourse
+
+    m = loadmat(FIX)
+    _, _, _, da, expcond, position, event = load_session()
+    dt = "stream" if tag == "04" else position
+    ps = plot_timecourse(dt, da, event["VSTIM_ON_CD"], -2000, event["REWARD_CD"] + 3000, expcond,
+                         test_diff=True).psth
+    plt.close("all")
+    np.testing.assert_allclose(np.ravel(ps.x), m["x" + tag].ravel(), rtol=0, atol=1e-12)
+    for py, mt in ((np.atleast_2d(ps.pDiff), m["pDiff" + tag]), (np.asarray(ps.pBaseDiff), m["pBase" + tag])):
+        py = np.asarray(py, float)
+        np.testing.assert_array_equal(np.isnan(py), np.isnan(mt))
+        np.testing.assert_allclose(py, mt, rtol=1e-10, atol=1e-14, equal_nan=True)
+
+
+def test_signrank_all_zero_is_one():
+    from libpopulation.stats import signrank
+
+    assert signrank(np.zeros(5)) == 1.0
+    assert signrank(np.zeros(20)) == 1.0  # MATLAB: 1; scipy alone: NaN

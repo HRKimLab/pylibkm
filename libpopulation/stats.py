@@ -39,6 +39,8 @@ def signrank(x, y=None) -> float:
     diffs = diffs[~np.isnan(diffs)]
     if diffs.size == 0:
         return np.nan
+    if not np.any(diffs):
+        return 1.0  # MATLAB signrank returns p=1 when every difference is zero (scipy: NaN for N>15)
     method = "exact" if diffs.size <= 15 else "approx"
     return float(sp_stats.wilcoxon(diffs, method=method).pvalue)
 
