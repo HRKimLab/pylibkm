@@ -80,24 +80,20 @@ def test_test_diff_paired_nonpar_three_groups_uses_friedman():
     assert np.any(~np.isnan(psth.pDiff))
 
 
-def test_test_diff_paired_par_three_groups_not_ported():
+def test_test_diff_paired_par_three_groups_runs_anova_rm():
     rng = np.random.default_rng(4)
     n_time = 10
     x = np.linspace(-1, 3, n_time)
     rate_rsp = rng.standard_normal((30, n_time))
     grp = np.concatenate([np.full(10, 1.0), np.full(10, 2.0), np.full(10, 3.0)])
-    with pytest.raises(NotImplementedError):
-        compute_avggrp(x, rate_rsp, grp, test_diff=True, test_type="par", btw_grp_test="paired", resample_bin=1)
+    p = compute_avggrp(x, rate_rsp, grp, test_diff=True, test_type="par", btw_grp_test="paired", resample_bin=1)
+    assert np.any(np.isfinite(p.pDiff))  # anova_rm now ported; MATLAB parity in test_testdiff_vs_matlab.py
 
 
 def test_test_diff_rejects_unported_options(two_group_data):
     x, rate_rsp, grp = two_group_data
     with pytest.raises(NotImplementedError):
         compute_avggrp(x, rate_rsp, grp, test_timediff=True)
-    with pytest.raises(NotImplementedError):
-        compute_avggrp(x, rate_rsp, grp, roc=True)
-    with pytest.raises(NotImplementedError):
-        compute_avggrp(x, rate_rsp, grp, FDR=0.05)
 
 
 def test_test_diff_resampling_matches_output_stride(two_group_data):

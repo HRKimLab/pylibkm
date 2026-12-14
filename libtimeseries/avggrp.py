@@ -160,6 +160,7 @@ def _compute_test_diff(
     base_rsp,
     test_bin,
     resample_start_idx: int,
+    FDR=None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Port of compute_avggrp.m's test_diff branch (lines ~121-270, minus
     the FDR correction -- see compute_avggrp's own docstring). Computes
@@ -168,7 +169,7 @@ def _compute_test_diff(
     resample_start_idx:nSkip:nTime loop bounds exactly -- everything
     outside that stride stays NaN, same as real MATLAB.
     """
-    from libpopulation.stats import anova1, friedman_test, kruskalwallis, ranksum, signrank, ttest2, ttest_1samp, ttest_paired
+    from libpopulation.stats import anova1, anova_rm, fdr_bh, friedman_test, kruskalwallis, ranksum, signrank, ttest2, ttest_1samp, ttest_paired
 
     n_time = x.size
     p_diff = np.full(n_time, np.nan)
@@ -207,6 +208,10 @@ def _compute_test_diff(
                 p_base_diff[i_g - 1, i_c] = ttest_1samp(diff_vals)
             else:
                 raise ValueError(f"Unknown test_type: {test_type}")
+        if FDR is not None:
+            # Benjamini & Hochberg on the whole full-resolution row (NaNs included,
+            # as MATLAB passes them), compute_avggrp.m:151-156
+            p_base_diff[i_g - 1, :] = fdr_bh(p_base_diff[i_g - 1, :], FDR, "pdep")[3]
 
     # difference between groups
     def _grp_vals(g, i_c):
@@ -254,16 +259,23 @@ def _compute_test_diff(
                     if g1.size > 0 and g2.size > 0:
                         p_diff[i_c] = ttest_paired(g1, g2)
             elif n_color > 2:
-                raise NotImplementedError(
-                    "compute_avggrp: btw_grp_test='paired', test_type='par', >2 groups needs anova_rm -- "
-                    "not ported (real MATLAB's own comment flags it as 'not tested thoroughly' and it's "
-                    "outside this round's scope, see CLAUDE.md)"
-                )
+                # MATLAB builds [nTrial/nGroup, nGroup] and calls anova_rm; it asserts
+                # every group has exactly numel(grpid)/max(grpid) trials (so every
+                # trial must belong to a group). MATLAB warns 'ANOVA_RM is not tested
+                # thoroughly' here.
+                n_per = grpid.size / n_color
+                for g in range(1, n_color + 1):
+                    assert np.count_nonzero(grpid == g) == n_per, "array creation for paired test failed"
+                for i_c in time_idx:
+                    rate_paired = np.stack([rate_rsp[grpid == g, i_c] for g in range(1, n_color + 1)], axis=1)
+                    p_diff[i_c] = anova_rm(rate_paired)[0]
         else:
             raise ValueError(f"Unknown test_type: {test_type}")
     else:
         raise ValueError(f"Unknown between-group test type: {btw_grp_test}")
 
+    if FDR is not None:
+        p_diff = fdr_bh(p_diff, FDR, "pdep")[3]  # compute_avggrp.m:267-272
     return p_diff, p_base_diff
 
 
@@ -276,10 +288,8 @@ class Psth:
     rate_rsp (trial-to-trial, time-resampled) has shape [nTrial, nTime].
 
     test_diff/pDiff/pBaseDiff (nonpar: signrank/ranksum/kruskalwallis/
-    friedman; par: ttest/ttest2/anova1) are now computed -- see
-    compute_avggrp's own docstring for the still-excluded pieces
-    (anova_rm, 3-way anovan/test_timediff, auROC, Benjamini-Hochberg FDR
-    correction).
+    friedman; par: ttest/ttest2/anova1/anova_rm), FDR correction and roc
+    (auROC) are computed -- only 3-way anovan/test_timediff is excluded.
     """
 
     x: np.ndarray
@@ -341,14 +351,13 @@ def compute_avggrp(
     the exact per-branch dispatch, matching real MATLAB's
     resample_start_idx:nSkip:nTime sparse-testing stride (only every
     ~0.1s by default, not every timepoint). `btw_grp_test='paired'` with
-    `test_type='par'` and >2 groups (needs `anova_rm`) raises
-    `NotImplementedError` -- real MATLAB's own comment flags that branch
-    as "not tested thoroughly" and it's outside this round's scope.
+    `test_type='par'` and >2 groups uses `anova_rm` (km_export/anova_rm.m).
+    `FDR` applies Benjamini-Hochberg (`fdr_bh`, 'pdep') to each pBaseDiff
+    row and to pDiff; `roc`/`roc_base_grpid` fill `psth.roc` via `auROC`.
+    All validated against MATLAB (tests/fixtures/ref_anovarm_fdr_roc.mat).
 
-    Still NOT ported (raise `NotImplementedError`/`ValueError` if
-    requested): `test_timediff` (3-way `anovan`, `p2` stays `NaN`),
-    `roc` (`auROC`), and `FDR` (Benjamini-Hochberg `fdr_bh` correction on
-    `pDiff`/`pBaseDiff`) -- see CLAUDE.md.
+    Still NOT ported (raises `NotImplementedError`): `test_timediff`
+    (3-way `anovan`, `p2` stays `NaN`) -- see CLAUDE.md.
 
     x : array [nTime] (seconds)
     rate_rsp : array [nTrial, nTime]
@@ -361,10 +370,6 @@ def compute_avggrp(
     """
     if test_timediff:
         raise NotImplementedError("compute_avggrp: test_timediff (3-way anovan) is not ported -- see CLAUDE.md")
-    if roc:
-        raise NotImplementedError("compute_avggrp: roc (auROC) is not ported -- see CLAUDE.md")
-    if FDR is not None:
-        raise NotImplementedError("compute_avggrp: FDR (Benjamini-Hochberg fdr_bh correction) is not ported -- see CLAUDE.md")
 
     x = np.asarray(x, dtype=float).ravel()
     rate_rsp = np.asarray(rate_rsp, dtype=float)
@@ -435,7 +440,7 @@ def compute_avggrp(
             x, rate_rsp, grpid, ginfo.n_color,
             test_type=test_type, btw_grp_test=btw_grp_test, x_base=x_base,
             base_rsp=base_rsp, test_bin=test_bin,
-            resample_start_idx=_resample_start_idx(x),
+            resample_start_idx=_resample_start_idx(x), FDR=FDR,
         )
 
     x_interval = 1000.0 / resample_bin
@@ -451,6 +456,28 @@ def compute_avggrp(
         x = x[resample_start_idx::resample_bin]
 
     x = np.round(x * x_interval) / x_interval
+
+    # ROC after resampling (compute_avggrp.m:329-364): auROC of each group's
+    # responses vs. a baseline pooled over ALL trials (or vs. group
+    # roc_base_grpid at the same timepoint).
+    roc_arr = None
+    if roc:
+        from libpopulation.stats import auroc
+
+        x_base_arr = np.atleast_1d(np.asarray(x_base, dtype=float))
+        roc_arr = np.full((ginfo.n_color, x.size), np.nan)
+        for i_g in range(1, ginfo.n_color + 1):
+            if base_rsp is not None:
+                base_g = np.asarray(base_rsp, dtype=float)
+            elif x_base_arr.size == 1:
+                base_g = rate_rsp[:, x == x_base_arr[0]]
+            else:
+                base_g = rate_rsp[:, (x >= x_base_arr[0]) & (x < x_base_arr[1])]
+            base_g = base_g.ravel(order="F")
+            for i_c in range(rate_rsp.shape[1]):
+                if roc_base_grpid is not None:
+                    base_g = rate_rsp[grpid == roc_base_grpid, i_c]
+                roc_arr[i_g - 1, i_c] = auroc(rate_rsp[grpid == i_g, i_c], base_g)
 
     return Psth(
         x=x,
@@ -470,4 +497,5 @@ def compute_avggrp(
         resample_bin=resample_bin,
         pDiff=p_diff,
         pBaseDiff=p_base_diff,
+        roc=roc_arr,
     )

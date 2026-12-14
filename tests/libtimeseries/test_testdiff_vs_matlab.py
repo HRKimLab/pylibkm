@@ -69,3 +69,39 @@ def test_compute_avggrp_test_variants_match_matlab(k, test_type, btw, g):
         py = np.asarray(py, float)
         np.testing.assert_array_equal(np.isnan(py), np.isnan(mt))
         np.testing.assert_allclose(py, mt, rtol=1e-10, atol=1e-14, equal_nan=True)
+
+
+# ref_anovarm_fdr_roc.mat: same real rate_rsp as above through the real compute_avggrp.m
+# (km_export anova_rm.m / fdr_bh.m / UchidaLab auROC.m on the path), test_bin=10.
+RFR = [(1, "rr6", "g6", dict(test_diff=True, test_type="par", btw_grp_test="paired")),  # anova_rm
+       (2, "rate_rsp", "g3", dict(test_diff=True, test_type="nonpar", FDR=0.05)),
+       (3, "rate_rsp", "g2", dict(test_diff=True, test_type="par", FDR=0.05)),
+       (4, "rate_rsp", "g3", dict(roc=True)),
+       (5, "rate_rsp", "g3", dict(roc=True, roc_base_grpid=1)),
+       (6, "rate_rsp", "g3", dict(roc=True, x_base=-0.5))]
+
+
+@pytest.mark.parametrize("k,rr,g,kw", RFR)
+def test_anova_rm_fdr_roc_match_matlab(k, rr, g, kw):
+    from libtimeseries.avggrp import compute_avggrp
+
+    m = loadmat(ROOT / "tests" / "fixtures" / "ref_anovarm_fdr_roc.mat")
+    p = compute_avggrp(m["x_in"].ravel(), m[rr], m[g].ravel(), test_bin=10, **kw)
+    pairs = [(p.roc, m[f"roc{k}"])] if kw.get("roc") else [(np.atleast_2d(p.pDiff), m[f"pDiff{k}"]),
+                                                           (p.pBaseDiff, m[f"pBase{k}"])]
+    for py, mt in pairs:
+        py = np.asarray(py, float)
+        np.testing.assert_array_equal(np.isnan(py), np.isnan(mt))
+        np.testing.assert_allclose(py, mt, rtol=1e-10, atol=1e-12, equal_nan=True)
+
+
+def test_plot_timecourse_roc2_overlay():
+    from libtimeseries.plot_timecourse import plot_timecourse
+
+    rng = np.random.default_rng(0)
+    ts = rng.normal(size=(1, 20000))
+    trig = np.arange(1000, 19000, 1000.0)
+    r = plot_timecourse("stream", ts.ravel(), trig, -500, 500, np.r_[np.ones(9), 2 * np.ones(9)], roc=2)
+    assert r.psth.roc.shape == (2, r.psth.x.size)
+    assert any(a.get_ylabel() == "auROC" for a in r.axes[1].figure.axes)
+    plt.close("all")

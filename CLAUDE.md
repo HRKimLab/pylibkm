@@ -468,7 +468,7 @@ design decisions.
     functionally identical to the equivalent vector-grouped call (the table only adds
     a label), so nothing is lost by using a vector instead.
   - `stream_2D`/`stream_lineplot` plotting branches, `psth_type='hist'`, the `lick`
-    raster overlay option, `roc==2` split overlay, `use_this_psth` reuse, FDR.
+    raster overlay option, `use_this_psth` reuse.
   - `mark_group_on_plot.m`'s linked-overlay-axes machinery is simplified to drawing
     directly on the raster axis (matplotlib doesn't need MATLAB's separate-axes
     workaround for this).

@@ -651,6 +651,9 @@ def plot_timecourse(
     x_base=(-1.0, 0.0),
     mark_diff: bool = True,
     test_bin: int = 10,
+    roc=0,
+    roc_base_grpid=None,
+    FDR=None,
 ):
     """Port of libtimeseries/plot_timecourse.m (non-MD single-channel raster+PSTH).
 
@@ -658,6 +661,11 @@ def plot_timecourse(
     downsampling) defaults to 10 like plot_timecourse.m:84. MATLAB always
     passes it to compute_avggrp, so compute_avggrp's own 0.1 s fallback is
     never used from here (validated against MATLAB, ref_testdiff.mat).
+
+    `roc` (1: compute psth.roc via auROC; 2: also overlay it on the PSTH
+    panel on a second y-axis, MATLAB's superimpose_axes), `roc_base_grpid`
+    and `FDR` (Benjamini-Hochberg on pDiff/pBaseDiff) are forwarded to
+    compute_avggrp like plot_timecourse.m:316-319.
 
     `test_diff`/`test_type`/`btw_grp_test`/`x_base` are forwarded to
     `compute_avggrp` (now ported, see its own docstring for exactly what
@@ -706,7 +714,7 @@ def plot_timecourse(
     psth = compute_avggrp(
         x, rate_rsp, grp, grp_lim=grp_lim, valid_x_crit=valid_x_crit, resample_bin=resample_bin,
         test_diff=test_diff, test_type=test_type, btw_grp_test=btw_grp_test, x_base=x_base,
-        test_bin=test_bin,
+        test_bin=test_bin, roc=bool(roc), roc_base_grpid=roc_base_grpid, FDR=FDR,
     )
     psth.array_rsp = array_rsp
     if isinstance(data_type, str) and data_type == "timestamp":
@@ -733,7 +741,8 @@ def plot_timecourse(
     else:
         if ax_raster is None or ax_psth is None:
             fig, (ax_raster, ax_psth) = plt.subplots(
-                2, 1, figsize=(6, 6), gridspec_kw={"height_ratios": [0.7, 0.3]}
+                2, 1, figsize=(6, 6),
+                gridspec_kw={"height_ratios": [0.5, 0.5] if roc == 2 else [0.7, 0.3]},  # MATLAB split_v
             )
 
         if not isinstance(data_type, str):
@@ -767,6 +776,15 @@ def plot_timecourse(
             plot_events_on_psth(ax_psth, event, trigger, psth.grpid, event_header)
             if event_on_raster == "dot":
                 plot_events_on_raster(ax_raster, event, trigger, psth.grpid, idx_trials, event_header)
+
+        if roc == 2:
+            # plot_timecourse.m:572-581: auROC per group on a superimposed axis
+            ax_roc = ax_psth.twinx()
+            for i_g in range(psth.roc.shape[0]):
+                ax_roc.plot(psth.x, psth.roc[i_g], color=cmap[i_g])
+            ax_roc.set_yticks([0, 0.5, 1])
+            ax_roc.set_ylabel("auROC")
+            ax_roc.plot([np.nanmin(psth.x), np.nanmax(psth.x)], [0.5, 0.5], color="k", linestyle=":")
 
         if quant_win is not None:
             quant_win = np.atleast_2d(np.asarray(quant_win, dtype=float))

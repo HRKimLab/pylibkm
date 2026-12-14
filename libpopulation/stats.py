@@ -413,3 +413,104 @@ def ols_regress(x, y) -> OlsResult:
 
     return OlsResult(b=b, r2=r2, f_stat=f_stat, p_overall=p_overall, err_var=err_var,
                       coef_se=coef_se, coef_t=coef_t, coef_p=coef_p)
+
+
+def anova_rm(X) -> np.ndarray:
+    """Port of km_export/anova_rm.m for a single [subject, condition] matrix
+    (MATLAB's non-cell call, s=1): one-way repeated-measures ANOVA.
+    Returns [pT, pSG] like MATLAB (pT = condition effect, pSG = subjects).
+    NaN anywhere propagates to NaN, as MATLAB's plain sum() does."""
+    X = np.asarray(X, dtype=float)
+    n, t = X.shape
+    y = X.sum() / (n * t)
+    y_j = X.sum(axis=0) / n  # per condition
+    y_i = X.sum(axis=1) / t  # per subject
+    ss_t = n * np.sum((y_j - y) ** 2)
+    ss_sg = t * np.sum((y_i - y) ** 2)
+    ss_r = np.sum((X - y_j[None, :] - y_i[:, None] + y) ** 2)
+    ms_t = ss_t / (t - 1)
+    ms_sg = ss_sg / (n - 1)
+    ms_r = ss_r / ((n - 1) * (t - 1))
+    with np.errstate(divide="ignore", invalid="ignore"):
+        f_t = ms_t / ms_r
+        f_sg = ms_sg / ms_r
+    p_t = 1 - sp_stats.f.cdf(f_t, t - 1, (n - 1) * (t - 1))
+    p_sg = 1 - sp_stats.f.cdf(f_sg, n - 1, (n - 1) * (t - 1))
+    return np.array([p_t, p_sg])
+
+
+def fdr_bh(pvals, q: float = 0.05, method: str = "pdep"):
+    """Port of km_export/fdr_bh.m (Benjamini & Hochberg 1995 / Benjamini &
+    Yekutieli 2001). Returns (h, crit_p, adj_ci_cvrg, adj_p) like MATLAB.
+
+    NaNs are kept the way MATLAB's code treats them: they count toward m
+    (the number of tests), sort last (stable sort, same as MATLAB's sort),
+    and come back as NaN in adj_p. compute_avggrp passes p-value rows full
+    of NaN (untested timepoints), so this matters for parity."""
+    pvals = np.asarray(pvals, dtype=float)
+    s = pvals.shape
+    flat = pvals.ravel()
+    if np.any(flat < 0):
+        raise ValueError("Some p-values are less than 0.")
+    if np.any(flat > 1):
+        raise ValueError("Some p-values are greater than 1.")
+    sort_ids = np.argsort(flat, kind="stable")
+    p_sorted = flat[sort_ids]
+    unsort_ids = np.argsort(sort_ids, kind="stable")
+    m = p_sorted.size
+    k = np.arange(1, m + 1)
+    if method.lower() == "pdep":
+        thresh = k * q / m
+        wtd_p = m * p_sorted / k
+    elif method.lower() == "dep":
+        denom = m * np.sum(1.0 / k)
+        thresh = k * q / denom
+        wtd_p = denom * p_sorted / k
+    else:
+        raise ValueError("Argument 'method' needs to be 'pdep' or 'dep'.")
+
+    adj_p = np.full(m, np.nan)
+    wtd_sindex = np.argsort(wtd_p, kind="stable")
+    wtd_sorted = wtd_p[wtd_sindex]
+    nextfill = 0  # 0-based version of MATLAB's nextfill=1
+    for kk in range(m):
+        idx = wtd_sindex[kk]
+        if idx >= nextfill:
+            adj_p[nextfill:idx + 1] = wtd_sorted[kk]
+            nextfill = idx + 1
+            if nextfill >= m:
+                break
+    adj_p = adj_p[unsort_ids].reshape(s)
+
+    rej = p_sorted <= thresh
+    if not np.any(rej):
+        crit_p = 0.0
+        h = pvals * 0
+        adj_ci_cvrg = np.nan
+    else:
+        max_id = np.flatnonzero(rej)[-1]
+        crit_p = p_sorted[max_id]
+        h = pvals <= crit_p
+        adj_ci_cvrg = 1 - thresh[max_id]
+    return h, crit_p, adj_ci_cvrg, adj_p
+
+
+def auroc(x, y, n_thresh: int = 100) -> float:
+    """Port of km_export/UchidaLab/NeuronClusteringTools/auROC.m (area
+    under the ROC curve, x vs y, from n_thresh evenly spaced thresholds).
+    Only the auc output -- the shuffle p-value (2nd output) isn't used by
+    compute_avggrp. Like MATLAB, NaNs are ignored by min/max and by the
+    `>` counts but still counted in the lengths used to normalise."""
+    x = np.asarray(x, dtype=float).ravel()
+    y = np.asarray(y, dtype=float).ravel()
+    if not np.any(~np.isnan(x)) or not np.any(~np.isnan(y)):
+        return np.nan
+    z = np.concatenate([x, y])
+    thresh = np.linspace(np.nanmin(z), np.nanmax(z), n_thresh)
+    fa = (y[None, :] > thresh[:, None]).sum(axis=1)[::-1] / y.size
+    hit = (x[None, :] > thresh[:, None]).sum(axis=1)[::-1] / x.size
+    fa = fa.astype(float)
+    hit = hit.astype(float)
+    fa[0] = hit[0] = 0.0
+    fa[-1] = hit[-1] = 1.0
+    return float(np.trapezoid(hit, fa) if hasattr(np, "trapezoid") else np.trapz(hit, fa))
