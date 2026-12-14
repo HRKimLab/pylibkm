@@ -455,7 +455,11 @@ design decisions.
   pattern. This caught two bugs: `plot_timecourse` did not pass MATLAB's `test_bin=10`
   (plot_timecourse.m:84) to `compute_avggrp`, so the wrong timepoints were tested; and
   `signrank` returned NaN (scipy, N>15) where MATLAB returns p=1 for all-zero differences.
-  Still synthetic-only: the par/paired branches (`test_avggrp_test_diff.py`).
+  The par/paired branches are validated too (`ref_testdiff_variants.mat`: real `sample_session.mat`
+  rate_rsp through `compute_avggrp.m` -- anova1, ttest2, ranksum, paired signrank, paired ttest,
+  friedman; all match to ~1e-13). MATLAB's `plot_timecourse.m` never passes `btw_grp_test`, so
+  paired is reachable only via `compute_avggrp` directly; MATLAB's 3-group paired branch crashes
+  (`compute_avggrp.m:214`) unless every trial has a group.
 - `plot_timecourse.m`'s raster+PSTH plotting **is now ported** (`plot_timecourse.py`,
   covering `data_type` in `{'timestamp', 'stream', numeric-covariate}`), including the
   significance overlay above. Still not carried over:

@@ -47,3 +47,25 @@ def test_signrank_all_zero_is_one():
 
     assert signrank(np.zeros(5)) == 1.0
     assert signrank(np.zeros(20)) == 1.0  # MATLAB: 1; scipy alone: NaN
+
+
+# ref_testdiff_variants.mat: real rate_rsp (sample_session.mat DA sensor aligned to VStimOn,
+# -2..3 s, win_len 100, via MATLAB compute_rate) run through the real compute_avggrp.m with
+# test_bin=10. Paired cases keep the first 27 trials of each expcond group; case 6 (3-group
+# paired, friedman) passes only those 81 trials since MATLAB crashes on leftover NaN-group trials.
+VARIANTS = [(1, "par", "unpaired", "g3"), (2, "par", "unpaired", "g2"), (3, "nonpar", "unpaired", "g2"),
+            (4, "nonpar", "paired", "g2p"), (5, "par", "paired", "g2p"), (6, "nonpar", "paired", "g6")]
+
+
+@pytest.mark.parametrize("k,test_type,btw,g", VARIANTS)
+def test_compute_avggrp_test_variants_match_matlab(k, test_type, btw, g):
+    from libtimeseries.avggrp import compute_avggrp
+
+    m = loadmat(ROOT / "tests" / "fixtures" / "ref_testdiff_variants.mat")
+    rr = m["rr6"] if g == "g6" else m["rate_rsp"]
+    p = compute_avggrp(m["x_in"].ravel(), rr, m[g].ravel(), test_diff=True, test_type=test_type,
+                       btw_grp_test=btw, test_bin=10)
+    for py, mt in ((np.atleast_2d(p.pDiff), m[f"pDiff{k}"]), (np.asarray(p.pBaseDiff), m[f"pBase{k}"])):
+        py = np.asarray(py, float)
+        np.testing.assert_array_equal(np.isnan(py), np.isnan(mt))
+        np.testing.assert_allclose(py, mt, rtol=1e-10, atol=1e-14, equal_nan=True)
