@@ -60,3 +60,13 @@ def test_save_table_roundtrip(tmp_path):
     save_table("res", ["a", "b"], [1.5, 2], "m3s2r1", analysis_dir=tmp_path)
     out = read_cell_data_key(tmp_path / "res.dat", None)
     assert out is not None
+
+
+@pytest.mark.parametrize("name", ["load_population_data_key", "load_tuning_curves", "load_tuning_curves_key",
+                                  "match_neuron_key", "read_cell_data", "read_cell_data_by_headers",
+                                  "read_data_file_header"])
+def test_legacy_4key_stubs_raise(name):
+    import libbigtable.legacy_4key as L
+
+    with pytest.raises(NotImplementedError, match="4-part-key"):
+        getattr(L, name)("anything")

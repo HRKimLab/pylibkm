@@ -50,9 +50,9 @@ Caller lists were found by a text search of `Z:\km_lab\libkm` and `Z:\km_lab\km_
 | Folder | MATLAB files | Full (1:1) | Partial | Not ported | Not ported (unused/legacy) | Demo script |
 |---|---|---|---|---|---|---|
 | [libtimeseries](#2-libtimeseries-123-matlab-files) | 123 | 64 | 27 | 2 | 29 | 1 |
-| [libpopulation](#3-libpopulation-59-matlab-files) | 59 | 15 | 10 | 3 | 29 | 2 |
-| [libbigtable](#4-libbigtable-38-matlab-files) | 38 | 14 | 6 | 7 | 10 | 1 |
-| **Total** | **220** | **93** | **43** | **12** | **68** | **4** |
+| [libpopulation](#3-libpopulation-59-matlab-files) | 59 | 15 | 10 | 2 | 30 | 2 |
+| [libbigtable](#4-libbigtable-38-matlab-files) | 38 | 14 | 6 | 1 | 16 | 1 |
+| **Total** | **220** | **93** | **43** | **5** | **75** | **4** |
 
 ## 2. libtimeseries (123 MATLAB files)
 
@@ -191,7 +191,7 @@ Caller lists were found by a text search of `Z:\km_lab\libkm` and `Z:\km_lab\km_
 | `GenRegLineData` | `libpopulation/stats.py`: `gen_reg_line_data` | Full (1:1) | stats.py | none (may run inside a tested caller) |
 | `GetResultFile` | -- | Not ported (unused/legacy) |  | -- |
 | `MatchNeuron5Key` | `libbigtable/tuning_curves.py`: `match_neuron_5key` | Full (1:1) | libbigtable/tuning_curves.py | `tests/libbigtable/test_bigtable_tuning_curves.py` |
-| `MatchNeuronKey` | -- | Not ported | legacy 4-key | -- |
+| `MatchNeuronKey` | `libbigtable/legacy_4key.py`: `match_neuron_key` (stub) | Not ported (unused/legacy) | **won't port (HRK 2026-12-14): 4-part-key loader; stub raises NotImplementedError** | `tests/libbigtable/test_round10.py` |
 | `PopAnalysisDefs` | -- | Not ported (unused/legacy) |  | -- |
 | `ReverseLine` | -- | Not ported (unused/legacy) |  | -- |
 | `alternate_cols` | -- | Not ported (unused/legacy) |  | -- |
@@ -254,18 +254,18 @@ Caller lists were found by a text search of `Z:\km_lab\libkm` and `Z:\km_lab\km_
 | `ExtractUnitInfo` | `libbigtable/population_data.py`: `extract_unit_info` | Full (1:1) | population_data.extract_unit_info | `tests/libbigtable/test_bigtable.py` |
 | `LoadPopulationData` | -- | Not ported (unused/legacy) | legacy | -- |
 | `LoadPopulationData5Key` | `libbigtable/population_data.py`: `load_population_data` | Partial | population_data.load_population_data; no per-unit-directory branch | `demo/demo_population_analysis_framework.py`<br>`tests/libbigtable/test_bigtable.py` |
-| `LoadPopulationDataKey` | -- | Not ported | legacy 4-key, has real callers | -- |
+| `LoadPopulationDataKey` | `libbigtable/legacy_4key.py`: `load_population_data_key` (stub) | Not ported (unused/legacy) | **won't port (HRK 2026-12-14): 4-part-key loader; stub raises NotImplementedError** | `tests/libbigtable/test_round10.py` |
 | `LoadPopulationDataKey_old` | -- | Not ported (unused/legacy) |  | -- |
 | `LoadPopulationData_dataset` | -- | Not ported (unused/legacy) | no callers | -- |
 | `LoadPopulationData_old` | -- | Not ported (unused/legacy) |  | -- |
-| `LoadTuningCurves` | -- | Not ported | legacy | -- |
+| `LoadTuningCurves` | `libbigtable/legacy_4key.py`: `load_tuning_curves` (stub) | Not ported (unused/legacy) | **won't port (HRK 2026-12-14): 4-part-key loader; stub raises NotImplementedError** | `tests/libbigtable/test_round10.py` |
 | `LoadTuningCurves5Key` | `libbigtable/tuning_curves.py`: `load_tuning_curves_5key` | Partial | tuning_curves.py; single .mat variable mode only | `tests/libbigtable/test_bigtable_tuning_curves.py` |
-| `LoadTuningCurvesKey` | -- | Not ported | legacy 4-key | -- |
-| `ReadCellData` | -- | Not ported | legacy | -- |
-| `ReadCellDataByHeaders` | -- | Not ported | legacy | -- |
+| `LoadTuningCurvesKey` | `libbigtable/legacy_4key.py`: `load_tuning_curves_key` (stub) | Not ported (unused/legacy) | **won't port (HRK 2026-12-14): 4-part-key loader; stub raises NotImplementedError** | `tests/libbigtable/test_round10.py` |
+| `ReadCellData` | `libbigtable/legacy_4key.py`: `read_cell_data` (stub) | Not ported (unused/legacy) | **won't port (HRK 2026-12-14): 4-part-key loader; stub raises NotImplementedError** | `tests/libbigtable/test_round10.py` |
+| `ReadCellDataByHeaders` | `libbigtable/legacy_4key.py`: `read_cell_data_by_headers` (stub) | Not ported (unused/legacy) | **won't port (HRK 2026-12-14): 4-part-key loader; stub raises NotImplementedError** | `tests/libbigtable/test_round10.py` |
 | `ReadCellDataKey` | `libbigtable/population_data.py`: `read_cell_data_key` | Full (1:1) | population_data.read_cell_data_key | `demo/demo_population_analysis_framework.py`<br>`tests/libbigtable/test_bigtable.py` |
 | `ReadCellDataKey_old` | -- | Not ported (unused/legacy) |  | -- |
-| `ReadDataFileHeader` | -- | Not ported | used by legacy LoadTuningCurves | -- |
+| `ReadDataFileHeader` | `libbigtable/legacy_4key.py`: `read_data_file_header` (stub) | Not ported (unused/legacy) | **won't port (HRK 2026-12-14): 4-part-key loader; stub raises NotImplementedError** | `tests/libbigtable/test_round10.py` |
 | `SaveResults` | `libbigtable/population_data.py`: `save_results` | Full (1:1) | population_data.save_results | `demo/demo_population_analysis_framework.py`<br>`tests/libbigtable/test_bigtable.py` |
 | `StoreResults` | `libbigtable/population_data.py`: `store_results` | Partial | ONE_FILE mode only | `tests/libbigtable/test_bigtable.py` |
 | `TC2array` | `libbigtable/table_utils.py`: `tc2array` | Full (1:1) | matches MATLAB | `tests/libbigtable/test_round10.py` |

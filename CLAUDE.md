@@ -100,6 +100,11 @@ source (see "Known deviations" below).
 - **`modify_psth` 'cropright'** is broken in MATLAB itself; Python raises
   `NotImplementedError`. Same list is shown at the top of `PORTING_STATUS.md`.
 
+- **Decided (HRK, 2026-12-14): the legacy 4-part-key loaders are NOT ported.** `LoadPopulationDataKey`,
+  `LoadTuningCurves`, `LoadTuningCurvesKey`, `MatchNeuronKey`, `ReadCellData`, `ReadCellDataByHeaders`,
+  `ReadDataFileHeader` exist only as stubs in `libbigtable/legacy_4key.py` that raise
+  `NotImplementedError`. Don't port them; use the 5-key versions.
+
 ## Porting status
 
 `PORTING_STATUS.md` lists every MATLAB file in `libtimeseries`/`libpopulation`/`libbigtable`
