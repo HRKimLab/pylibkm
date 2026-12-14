@@ -70,3 +70,12 @@ def test_legacy_4key_stubs_raise(name):
 
     with pytest.raises(NotImplementedError, match="4-part-key"):
         getattr(L, name)("anything")
+
+
+def test_append_psth_save_key_stubs_raise():
+    from libbigtable.table_utils import save_key
+    from libtimeseries.psth_io import append_psth
+
+    for f in (append_psth, save_key):
+        with pytest.raises(NotImplementedError, match="not to port"):
+            f("anything")

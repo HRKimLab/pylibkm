@@ -376,3 +376,10 @@ def save_psth(fpath, psth, name: str, *, save_raw: bool = False) -> None:
     # bloat the file over repeated appends -- reproducing, via a different
     # mechanism, exactly the kind of file growth this design exists to avoid.
     savemat(str(fpath), existing, do_compression=True)
+
+
+def append_psth(*args, **kwargs):
+    """Port stub of append_psth.m. WON'T PORT (HRK, 2026-12-14): wrapper of the
+    legacy key-based save_psth.m. Always raises NotImplementedError; use save_psth."""
+    raise NotImplementedError("append_psth: legacy save format not implemented -- HRK decided not to "
+                              "port it (2026-12-14). Use psth_io.save_psth instead.")

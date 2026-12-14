@@ -49,10 +49,10 @@ Caller lists were found by a text search of `Z:\km_lab\libkm` and `Z:\km_lab\km_
 
 | Folder | MATLAB files | Full (1:1) | Partial | Not ported | Not ported (unused/legacy) | Demo script |
 |---|---|---|---|---|---|---|
-| [libtimeseries](#2-libtimeseries-123-matlab-files) | 123 | 64 | 27 | 2 | 29 | 1 |
+| [libtimeseries](#2-libtimeseries-123-matlab-files) | 123 | 64 | 27 | 1 | 30 | 1 |
 | [libpopulation](#3-libpopulation-59-matlab-files) | 59 | 15 | 10 | 2 | 30 | 2 |
-| [libbigtable](#4-libbigtable-38-matlab-files) | 38 | 14 | 6 | 1 | 16 | 1 |
-| **Total** | **220** | **93** | **43** | **5** | **75** | **4** |
+| [libbigtable](#4-libbigtable-38-matlab-files) | 38 | 14 | 6 | 0 | 17 | 1 |
+| **Total** | **220** | **93** | **43** | **3** | **77** | **4** |
 
 ## 2. libtimeseries (123 MATLAB files)
 
@@ -60,7 +60,7 @@ Caller lists were found by a text search of `Z:\km_lab\libkm` and `Z:\km_lab\km_
 |---|---|---|---|---|
 | `adjust_grp_markers` | -- | Not ported (unused/legacy) | no callers | -- |
 | `adjust_psth_range` | `libtimeseries/population.py`: `adjust_psth_range` | Full (1:1) | population.py | `tests/libtimeseries/test_population.py` |
-| `append_psth` | -- | Not ported | wrapper of the legacy key-based save_psth.m; use psth_io.save_psth (asave_psth) instead; caller analyze_vstim_loclatency.m | -- |
+| `append_psth` | `psth_io.append_psth` (stub) | Not ported (unused/legacy) | **won't port (HRK 2026-12-14)**: legacy save format; stub raises NotImplementedError -- use psth_io.save_psth | tests/libbigtable/test_round10.py |
 | `array2ts` | -- | Not ported (unused/legacy) | no callers | -- |
 | `asave_psth` | `libtimeseries/psth_io.py`: `save_psth` | Full (1:1) | psth_io.save_psth | `demo/demo_timecourse_data_analysis.py`<br>`tests/libtimeseries/test_psth_io.py` |
 | `cat_tpsths` | `libtimeseries/psth_ops.py`: `cat_tpsths` | Full (1:1) | psth_ops.py; checked on real demo lick/loc psths in both x_by modes; show_xlim GUI table not ported | `tests/libtimeseries/test_psth_ops_round3.py` |
@@ -284,7 +284,7 @@ Caller lists were found by a text search of `Z:\km_lab\libkm` and `Z:\km_lab\km_
 | `pd2per_animal_sb_session` | `libbigtable/pd2sessiondata.py`: `pd2per_animal_sb_session` | Full (1:1) | pd2sessiondata.py | none (may run inside a tested caller) |
 | `pd2sessiondata` | `libbigtable/pd2sessiondata.py`: `pd2sessiondata` | Full (1:1) | pd2sessiondata.py | none (may run inside a tested caller) |
 | `pd2tb` | `libbigtable/table_utils.py`: `pd2tb` | Partial | cell-grid input only (no MATLAB table in/out); values match MATLAB | `tests/libbigtable/test_round10.py` |
-| `save_key` | -- | Not ported | used only by legacy save_psth | -- |
+| `save_key` | `table_utils.save_key` (stub) | Not ported (unused/legacy) | **won't port (HRK 2026-12-14)**: only used by legacy save_psth; stub raises NotImplementedError | tests/libbigtable/test_round10.py |
 | `save_table` | `libbigtable/table_utils.py`: `save_table` | Partial | column names + values instead of a table; unitkey/analysis_dir passed in instead of global data | `tests/libbigtable/test_round10.py` |
 | `transfer_beh_to_neurons` | `libbigtable/population_data.py`: `transfer_beh_to_neurons` | Full (1:1) | population_data.py | `tests/libbigtable/test_bigtable.py` |
 | `trim2table` | `libbigtable/tabular_dataset.py`: `load_tabular_dataset_info` | Full (1:1) | folded into load_tabular_dataset_info | `tests/libbigtable/test_bigtable_tabular_dataset.py` |

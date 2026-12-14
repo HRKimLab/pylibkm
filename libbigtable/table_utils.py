@@ -147,3 +147,10 @@ def save_table(fpath, col_names, values, unitkey: str, analysis_dir=None) -> Non
             raise ValueError("fpath has no directory: pass analysis_dir")
         fdir = str(analysis_dir)
     store_results(fdir, fn + ".dat", unitkey, list(col_names), np.atleast_1d(np.asarray(values, dtype=float)))
+
+
+def save_key(*args, **kwargs):
+    """Port stub of save_key.m. WON'T PORT (HRK, 2026-12-14): only used by the legacy
+    save_psth.m. Always raises NotImplementedError; use libtimeseries.psth_io.save_psth."""
+    raise NotImplementedError("save_key: legacy key-based save not implemented -- HRK decided not to "
+                              "port it (2026-12-14). Use libtimeseries.psth_io.save_psth instead.")

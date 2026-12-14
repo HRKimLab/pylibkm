@@ -105,6 +105,9 @@ source (see "Known deviations" below).
   `ReadDataFileHeader` exist only as stubs in `libbigtable/legacy_4key.py` that raise
   `NotImplementedError`. Don't port them; use the 5-key versions.
 
+- **Decided (HRK, 2026-12-14): `append_psth` and `save_key` are NOT ported** (legacy save format). Stubs
+  `libtimeseries.psth_io.append_psth` / `libbigtable.table_utils.save_key` raise `NotImplementedError`.
+
 ## Porting status
 
 `PORTING_STATUS.md` lists every MATLAB file in `libtimeseries`/`libpopulation`/`libbigtable`
