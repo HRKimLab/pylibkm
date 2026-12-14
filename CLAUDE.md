@@ -444,12 +444,13 @@ design decisions.
   gray filled squares for `pDiff<0.05` (between-group), per-group colored staggered squares for
   `pBaseDiff[i_g]<0.05` (vs. baseline). `plot_timecourse()`'s own `test_diff`/`test_type`/
   `btw_grp_test`/`x_base`/`mark_diff` kwargs forward through to both.
-  **Still NOT ported** (raise `NotImplementedError` if requested, same as `test_same_dist.m`'s
-  parametric-path precedent): `btw_grp_test='paired'` + `test_type='par'` + >2 groups (needs
-  `anova_rm` -- real MATLAB's own comment flags it as "not tested thoroughly," and it's a small,
-  narrow branch not worth the Statistics-Toolbox-parity effort yet), `test_timediff` (3-way `anovan`,
-  `p2` stays `NaN` so `plot_psma`'s p-value-text branch never fires either), `roc` (`auROC`), and
-  Benjamini-Hochberg FDR correction (`fdr_bh`). **Validated against real MATLAB (2026-12-15)**:
+  **Ported 2026-12-15**: `anova_rm` (paired + par + >2 groups), `FDR` (Benjamini-Hochberg
+  `fdr_bh`, 'pdep', on each pBaseDiff row and on pDiff, NaNs counted in m like MATLAB), and
+  `roc`/`roc_base_grpid` (`auROC`; `plot_timecourse(roc=2)` overlays it on a twin y-axis). These
+  three live in `km_export` (`anova_rm.m`, `fdr_bh.m`, `UchidaLab/NeuronClusteringTools/auROC.m`),
+  not libkm; Python versions are in `libpopulation/stats.py` (`anova_rm`, `fdr_bh`, `auroc`).
+  Validated in `ref_anovarm_fdr_roc.mat` (all within 3e-13). **Still NOT ported**:
+  `test_timediff` (3-way `anovan`, `p2` stays `NaN`). **Validated against real MATLAB (2026-12-15)**:
   `tests/libtimeseries/test_testdiff_vs_matlab.py` / `ref_testdiff.mat` (demo cases 04 'stream' and 14
   position covariate, `sample_session.mat`) -- pDiff/pBaseDiff match to ~1e-14 with identical NaN
   pattern. This caught two bugs: `plot_timecourse` did not pass MATLAB's `test_bin=10`
