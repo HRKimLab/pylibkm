@@ -30,8 +30,8 @@ value like 100.125 round-trips through real MATLAB as 100.12. This is
 latent in already-shipped save_results fixtures too, just never
 exercised by a value with >5 significant digits; the matlab-writes
 direction's fixture here deliberately uses only short/clean decimals to
-avoid it (Python's own writer always uses full `.10g` precision, so this
-only matters for values MATLAB itself writes). (2) The live
+avoid it. Python's writer now uses the same %.5g (2026-12-16; it used
+full `.10g` before, so Python-written files differed from MATLAB's). (2) The live
 Z:\\km_lab\\libkm\\libbigtable\\ReadCellDataKey.m currently throws
 "Output argument nkey5 ... not assigned" when its 3rd output is
 requested (confirmed via dbstop -- looks like a line-ending quirk in
@@ -167,6 +167,11 @@ def test_load_population_data_duplicate_mid_raises():
         load_population_data([209, 209], [[1], [1]], results, analysis_root=DEMO_ROOT)
 
 
+def _g5(a):
+    """Round to 5 significant digits, as MATLAB's dlmwrite writes numbers."""
+    return np.vectorize(lambda v: v if np.isnan(v) else float(f"{v:.5g}"))(np.asarray(a, dtype=float))
+
+
 def test_save_results_matches_matlab_roundtrip(tmp_path):
     """Python save_results writes; real MATLAB's ReadCellDataKey read it
     back correctly (verified via the MATLAB MCP tool -- captured here as
@@ -186,9 +191,11 @@ def test_save_results_matches_matlab_roundtrip(tmp_path):
     py_data, py_nkey5, py_header = read_cell_data_key(fpath, header, 1, False)
     ref = loadmat(FIXDIR / "ref_bigtable_py_roundtrip.mat")
 
-    np.testing.assert_allclose(py_data, ref["data"], equal_nan=True)
+    # save_results writes MATLAB dlmwrite's %.5g, so 100.125 is stored as
+    # 100.12 -- exactly what real MATLAB's SaveResults writes.
+    np.testing.assert_allclose(py_data, _g5(ref["data"]), equal_nan=True)
     np.testing.assert_array_equal(py_nkey5, ref["nkey5"])
-    np.testing.assert_allclose(py_data, data, equal_nan=True)
+    np.testing.assert_allclose(py_data, _g5(data), equal_nan=True)
 
 
 def test_read_cell_data_key_matches_matlab_saveresults():
@@ -245,7 +252,7 @@ def test_store_results_matches_matlab_roundtrip(tmp_path):
     py_data, py_nkey5, py_header = read_cell_data_key(tmp_path / fname, header, 1, False)
     ref = loadmat(FIXDIR / "ref_store_results_py_roundtrip.mat")
 
-    np.testing.assert_allclose(py_data, ref["data"], equal_nan=True)
+    np.testing.assert_allclose(py_data, _g5(ref["data"]), equal_nan=True)  # %.5g, like MATLAB
     np.testing.assert_array_equal(py_nkey5, [[301, 1, 1, -1, -1], [301, 2, 1, -1, -1], [302, 1, 1, -1, -1]])
 
 

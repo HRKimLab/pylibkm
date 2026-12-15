@@ -493,6 +493,6 @@ def test_corr_n_spearman_exact_p_matches_matlab_small_n():
     np.testing.assert_allclose(p9, 0.291193, atol=1e-5)
 
 
-def test_test_same_dist_par_raises_not_implemented():
+def test_test_same_dist_par_cond_raises_not_implemented():  # "par" is ported now (test_demo_part34.py)
     with pytest.raises(NotImplementedError):
-        _test_same_dist([1.0, 2.0, 3.0], [1.0, 1.0, 2.0], test_type="par")
+        _test_same_dist([1.0, 2.0, 3.0], [1.0, 1.0, 2.0], test_type="par_cond")

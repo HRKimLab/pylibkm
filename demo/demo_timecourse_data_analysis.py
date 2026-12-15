@@ -8,10 +8,23 @@ see case 06b's comment). Part 2 (multi-session/population plotting) --
 the plot_mpsths/plot_mpsth_xneuron cells, against the real
 GCaMP_TrialOn.mat dataset.
 
-Skipped per CLAUDE.md scope decisions: the tb_cond-table grouping cell in
-Part 1 (functionally identical to the preceding vector-grp cell), and
-Parts 3-4 (table-driven batch loading, large-scale neuron PSTHs --
-separate subsystems, deferred to a future porting round).
+main_quiz33() ports the "answers to quiz 3.3" cell (offset copies of a
+psth saved/reloaded, then plot_psma/plot_mpsths/plot_mpsth_xneuron).
+main_part3() ports Part 3 (table-shaped dataset: load_tabular_dataset_info,
+get_datanames, filter_psth*, plot_mpsths_table, filter_psth_group) against
+the real example_dataset_table2 .tsv and pop_neuron_LocOnV.mat (its psth
+`event` tables come from the sidecar demo/data/pop_neuron_locon_events.mat).
+main_quantify() ports "quantify and population analysis" + "Perform
+population analysis based on quantified data" (mpsths2rate, save_results,
+plotsqscatter/plot_scatter/plot_histgrp/plot_barpair incl. test_type='par'/
+plot_bargrp). main_part4() ports Part 4 (plot_mtimecourses, plot_neuron_psths
+incl. n_per_plot=3, cluster_psths, serialize_psths).
+
+Skipped: the tb_cond-table grouping cell in Part 1 (functionally identical
+to the preceding vector-grp cell), and the last two cells of Part 4
+(fig2pdf / figtag2fig / formatfig: MATLAB figure export and
+publication-formatting tooling, not analysis; fig2pdf is commented out in
+the MATLAB demo itself).
 
 Run: python demo/demo_timecourse_data_analysis.py
 Produces demo/output/py_NN_*.png for visual comparison against MATLAB.
@@ -39,6 +52,10 @@ SAMPLE_SESSION = r"Z:\km_lab\libkm\libtimeseries\sample_session.mat"
 EVENT_FILE = ROOT / "data" / "sample_session_event.mat"
 GCAMP_TRIALON = r"Z:\km_lab\libkm\libtimeseries\GCaMP_TrialOn.mat"
 GCAMP_EVENTS_FILE = ROOT / "data" / "gcamp_trialon_events.mat"
+DATASET_TSV = r"Y:\NeuRLab\BatchFiles\example_dataset_table2 - sheet1.tsv"
+POP_LOCONV = r"Z:\km_lab\libkm\libtimeseries\pop_neuron_LocOnV.mat"
+POP_LOCONV_EVENTS_FILE = ROOT / "data" / "pop_neuron_locon_events.mat"
+PROBE_RECORDING = r"Z:\km_lab\libkm\libtimeseries\probe_recording_sample.mat"
 
 
 def load_session():
@@ -58,6 +75,49 @@ def load_session():
         "TRIAL_END_CD": ev["trial_end_cd"].ravel().astype(float),
     }
     return ms_time, lick, speed, da_sensor, expcond, position, event
+
+
+def _attach_events(psths, events_file):
+    """Attach Psth.event from a one-time MATLAB sidecar export (per psth:
+    struct with `columns`/`values`) -- real psth.event fields are MATLAB
+    `table`s, opaque to scipy."""
+    from scipy.io.matlab import mat_struct
+
+    ev_raw = loadmat(str(events_file), squeeze_me=True, struct_as_record=False)
+    for name, p in psths.items():
+        entry = ev_raw.get(name)
+        if not isinstance(entry, mat_struct):
+            continue
+        columns = list(np.atleast_1d(entry.columns))
+        values = np.atleast_2d(entry.values)
+        if values.shape[1] != len(columns):
+            values = values.T
+        p.event = {col: values[:, i] for i, col in enumerate(columns)}
+    return psths
+
+
+def load_pop_neuron_loconv():
+    """pop_neuron_LocOnV.mat's 83 psths with events from the sidecar."""
+    import warnings
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        raw = load_psth(POP_LOCONV)
+        psths = {name: dict_to_psth(d) for name, d in raw.items()}
+    return _attach_events(psths, POP_LOCONV_EVENTS_FILE)
+
+
+def speed_psth_for_quiz(ms_time, speed, event, expcond):
+    """Part 1's `[ax1, psth] = plot_timecourse('stream', speed, ...)` (case 06),
+    the `psth` the quiz-3.3 and serialize_psths cells reuse."""
+    reward = event["REWARD_CD"]
+    res = plot_timecourse(
+        "stream", speed, reward, event["TRIAL_START_CD"], event["TRIAL_END_CD"],
+        np.column_stack([expcond, event["VSTIM_ON_CD"] - reward]),
+        event=event["VSTIM_ON_CD"], event_header=["VStimOn"],
+    )
+    plt.close(res.axes[0].figure)
+    return res.psth
 
 
 def load_gcamp_population():
@@ -269,6 +329,10 @@ def main_part2():
     # -- p02: plot_mpsths, averaged line plot --
     fig, ax = plt.subplots()
     plot_mpsths(psths, event_header="RewOn", ax=ax)
+    # MATLAB: `shade_plot(ax, [-1 0])` -- shows the quantification window on the first panel
+    from libtimeseries.plot_timecourse import shade_plot
+
+    shade_plot(ax, [-1, 0])
     savefig(fig, "p02_mpsths_line")
 
     # -- p03: plot_mpsths, individual psths shown --
@@ -289,6 +353,167 @@ def main_part2():
     print(f"Wrote {len(list(OUTDIR.glob('py_p*.png')))} Part-2 figures to {OUTDIR}")
 
 
+def main_quiz33():
+    """'answers to quiz 3.3': save +0/+1/-1-offset copies of a psth (with
+    trial data), reload, and plot them each / averaged / per panel."""
+    import copy
+
+    from libtimeseries.plot_timecourse import plot_psma
+
+    ms_time, lick, speed, da_sensor, expcond, position, event = load_session()
+    psth = speed_psth_for_quiz(ms_time, speed, event, expcond)
+
+    fpath = OUTDIR / "sample_psth_t2t.mat"
+    fpath.unlink(missing_ok=True)
+    psth = copy.deepcopy(psth)
+    save_psth(fpath, psth, "m0s1r1", save_raw=True)
+    psth.mean = psth.mean + 1
+    save_psth(fpath, psth, "m0s1r2", save_raw=True)
+    psth.mean = psth.mean - 2
+    save_psth(fpath, psth, "m0s1r3", save_raw=True)
+    d1 = {name: dict_to_psth(p) for name, p in load_psth(fpath).items()}
+
+    fig, axes = plt.subplots(1, 3, figsize=(12, 3.5), sharey=True)
+    for ax, name in zip(axes, ["m0s1r1", "m0s1r2", "m0s1r3"]):
+        plot_psma(d1[name], ax=ax)
+        ax.set_title(name)
+    savefig(fig, "q01_psma_offsets")
+
+    fig, axes = plt.subplots(2, 1, figsize=(6, 7))
+    plot_mpsths(d1, ax=axes[0])
+    plot_mpsths(d1, individual_psths=True, ax=axes[1])
+    savefig(fig, "q02_mpsths_offsets")
+
+    fig, _axes, _names, _plist = plot_mpsth_xneuron(d1)
+    savefig(fig, "q03_xneuron_offsets")
+    return psth
+
+
+def main_part3():
+    """Part 3: analyze a dataset organized in a table (# animals x # protocols)."""
+    from libbigtable.tabular_dataset import get_datanames, load_tabular_dataset_info
+    from libtimeseries.population import filter_psth, plot_mpsths_table
+    from libtimeseries.psth_ops import filter_psth_by_cond, filter_psth_by_n, filter_psth_group
+
+    t_d = load_tabular_dataset_info(DATASET_TSV)
+    dnames_lastday, _, _ = get_datanames(t_d, "VR_LASTDAY")
+    print("VR_LASTDAY:", dnames_lastday)
+
+    all_neuron_loconv = load_pop_neuron_loconv()
+
+    fig, ax = plt.subplots()
+    lastday, _ = filter_psth(all_neuron_loconv, dnames_lastday)
+    plot_mpsths(lastday, event_header="RewOn", ax=ax)
+    savefig(fig, "t01_lastday")
+
+    filtered = filter_psth_by_n(all_neuron_loconv, n_grp=4)
+    filtered = filter_psth_by_cond(filtered, name="yTp")
+    print(f"filter_psth_by_n/by_cond: {len(filtered)} psths")
+    fig, ax = plt.subplots()
+    plot_mpsths(filtered, ax=ax)
+    savefig(fig, "t02_filter_n_cond")
+
+    figs = plot_mpsths_table(t_d, ["VR_LASTDAY", "VR_ONE_TP2", "VR_SPD2"], all_neuron_loconv, event_header="RewOn")
+    fig0 = figs[0] if isinstance(figs, (list, tuple)) else plt.gcf()
+    savefig(fig0 if hasattr(fig0, "savefig") else plt.gcf(), "t03_mpsths_table")
+
+    spd_psths, _ = filter_psth(all_neuron_loconv, get_datanames(t_d, "VR_SPD2")[0])
+    fpg = filter_psth_group(spd_psths, np.array([1, 1, 0], dtype=bool))
+    fig, ax = plt.subplots()
+    plot_mpsths(fpg, ax=ax)
+    savefig(fig, "t04_filter_group")
+
+
+def main_quantify():
+    """'Quantify results' + 'Perform population analysis based on quantified data'."""
+    from libbigtable.population_data import read_cell_data_key, save_results
+    from libpopulation.grouping import cols2grp
+    from libpopulation.plotting import plot_bargrp, plot_histgrp, plot_scatter, plotsqscatter
+    from libtimeseries.psth2rate import mpsths2rate
+
+    d = load_gcamp_population()
+    da_bef_rew = mpsths2rate(d, "RewOn", [-1, 0])
+    print("DA_bef_rew:\n", np.round(da_bef_rew, 4))
+
+    fig, ax = plt.subplots()
+    plot_barpair(da_bef_rew, ax=ax)
+    ax.set_title("DA bef. rew\n" + ax.get_title())
+    savefig(fig, "u01_barpair_dabefrew")
+
+    summary = OUTDIR / "sample_data_summary2.dat"
+    summary.unlink(missing_ok=True)
+    save_results(summary, list(d.keys()), ["CELL", "V1", "V2", "V3"], da_bef_rew)
+    tb, _nkey, _hdr = read_cell_data_key(summary, ["CELL", "V1", "V2", "V3"])
+    v1, v2, v3 = tb[:, 0], tb[:, 1], tb[:, 2]
+
+    rng = np.random.default_rng(0)
+    fig, axes = plt.subplots(3, 3, figsize=(13, 12))
+    axes = axes.ravel()  # this setfig(3,3) grid fills row by row (checked against MATLAB's render)
+    plotsqscatter(v1, v2, ax=axes[0])
+    plot_scatter(v2, v3, ax=axes[1])
+    val, grp = cols2grp(np.column_stack([v1, v2]), [1, 2])
+    plot_histgrp(val, grp, ax=axes[2])
+    plot_histgrp(v1 - v2, None, np.arange(-1, 1.0001, 0.2), 0, ax=axes[3])
+    plot_barpair(np.column_stack([v1, v2, v3]), ax=axes[4], rng=rng)
+    # MATLAB: plot_barpair([tb.V1 tb.V2 tb.V3], [], 0, 'test_type','par') -- 3rd arg is y_ref
+    plot_barpair(np.column_stack([v1, v2, v3]), None, 0, test_type="par", ax=axes[5], rng=rng)
+    vals, grp3 = cols2grp(np.column_stack([v1, v2, v3]), [1, 2, 3])
+    plot_bargrp(vals, grp3, ax=axes[6], rng=rng)
+    plot_bargrp(vals, grp3, yl_sigstar=[2, 4], ax=axes[7], rng=rng)  # no-op in MATLAB too
+    axes[8].axis("off")
+    fig.suptitle("population analysis")
+    savefig(fig, "u02_population_analysis")
+    return da_bef_rew
+
+
+def main_part4(psth=None):
+    """Part 4: plot_mtimecourses, plot_neuron_psths (incl. n_per_plot=3),
+    cluster_psths, serialize_psths."""
+    from libtimeseries.plot_timecourse import plot_mtimecourses, plot_neuron_psths, plot_psma
+    from libtimeseries.psth_ops import serialize_psths
+    from libtimeseries.statespace import cluster_psths
+
+    ms_time, lick, speed, da_sensor, expcond, position, event = load_session()
+    axes, _psths = plot_mtimecourses(
+        ms_time, event["REWARD_CD"], event["TRIAL_START_CD"], event["TRIAL_END_CD"], expcond,
+        lick, speed, da_sensor, n_row=3, y_labels=["Lick", "Speed", "DA"], titles=["Lick", "Speed", "DA"],
+    )
+    savefig(axes[0, 0].figure, "v01_mtimecourses")
+
+    dp = loadmat(PROBE_RECORDING, squeeze_me=True)
+    c_spikes = [np.atleast_1d(np.asarray(c, dtype=float)).ravel() for c in dp["cSpikes"]]
+    trial_start = np.asarray(dp["trial_start"], dtype=float).ravel()
+    rew_on = np.asarray(dp["rew_on"], dtype=float).ravel()
+
+    for tag, n_per_plot in (("v02_neuron_psths", 1), ("v03_neuron_psths_per3", 3)):
+        before = set(plt.get_fignums())
+        _ax, avg_psths, _pop = plot_neuron_psths(
+            "timestamp", c_spikes, trial_start, -2000, 10000, None,
+            n_row=2, n_col=3, event=rew_on, event_header="RewOn", n_per_plot=n_per_plot,
+        )
+        for i, num in enumerate(sorted(set(plt.get_fignums()) - before)):
+            savefig(plt.figure(num), f"{tag}_{i + 1}")
+
+    res = cluster_psths(avg_psths.rate_rsp, test_diff=0)
+    savefig(res.fig_dimred, "v04_cluster_dimred")
+    savefig(res.fig_kmeans, "v04_cluster_kmeans")
+
+    if psth is None:
+        psth = speed_psth_for_quiz(ms_time, speed, event, expcond)
+    sr_psth, s_border = serialize_psths(psth, -14, 3)
+    fig, ax = plt.subplots()
+    plot_psma(sr_psth, ax=ax)
+    for b in np.atleast_1d(s_border):
+        ax.axvline(b, color="k", linestyle=":", linewidth=0.5)
+    ax.set_title("serialized PSTH")
+    savefig(fig, "v05_serialized")
+    print("serialize_psths borders:", s_border, "mean shape:", np.shape(sr_psth.mean))
+
+
 if __name__ == "__main__":
     main()
     main_part2()
+    quiz_psth = main_quiz33()
+    main_part3()
+    main_quantify()
+    main_part4(quiz_psth)

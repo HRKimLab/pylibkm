@@ -245,7 +245,8 @@ def _compute_test_diff(
                 assert np.count_nonzero(grpid == 1) == np.count_nonzero(grpid == 2), "# of groups should match in paired test"
                 for i_c in time_idx:
                     g1, g2 = _grp_vals(1, i_c), _grp_vals(2, i_c)
-                    if g1.size > 0 and g2.size > 0:
+                    # compute_avggrp.m:204-208: different non-NaN counts -> pDiff = NaN
+                    if g1.size > 0 and g2.size > 0 and g1.size == g2.size:
                         p_diff[i_c] = signrank(g1, g2)
             elif n_color > 2:
                 for i_c in time_idx:

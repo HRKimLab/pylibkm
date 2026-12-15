@@ -384,8 +384,21 @@ def _write_result_row(
             if key_value is not None:
                 f.write(f"{key_value}\t")
 
+    # MATLAB writes the numbers with dlmwrite's defaults: %.5g (5 significant
+    # digits), NaN/Inf spelled out, rows ending in \n (only the header line,
+    # written by fprintf, ends in \r\n). Matching it keeps Python-written
+    # files -- and every statistic computed from them -- identical to MATLAB's.
     with open(fpath, "a", newline="") as f:
-        f.write("\t".join(f"{v:.10g}" for v in row) + "\r\n")
+        f.write("\t".join(_fmt_dlmwrite(v) for v in row) + "\n")
+
+
+def _fmt_dlmwrite(v) -> str:
+    v = float(v)
+    if np.isnan(v):
+        return "NaN"
+    if np.isinf(v):
+        return "Inf" if v > 0 else "-Inf"
+    return f"{v:.5g}"
 
 
 def save_results(

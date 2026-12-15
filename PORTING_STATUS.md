@@ -58,9 +58,9 @@ The remaining "Not ported" files are not important; left here for later.
 | Folder | MATLAB files | Full (1:1) | Partial | Not ported | Not ported (unused/legacy) | Demo script |
 |---|---|---|---|---|---|---|
 | [libtimeseries](#2-libtimeseries-123-matlab-files) | 123 | 62 | 29 | 1 | 30 | 1 |
-| [libpopulation](#3-libpopulation-59-matlab-files) | 59 | 15 | 10 | 2 | 30 | 2 |
+| [libpopulation](#3-libpopulation-59-matlab-files) | 59 | 17 | 8 | 2 | 30 | 2 |
 | [libbigtable](#4-libbigtable-38-matlab-files) | 38 | 14 | 6 | 0 | 17 | 1 |
-| **Total** | **220** | **91** | **45** | **3** | **77** | **4** |
+| **Total** | **220** | **93** | **43** | **3** | **77** | **4** |
 
 ## 2. libtimeseries (123 MATLAB files)
 
@@ -90,7 +90,7 @@ The remaining "Not ported" files are not important; left here for later.
 | `concatenate_tpsth` | -- | Not ported (unused/legacy) | stub | -- |
 | `conv2rate` | `libtimeseries/rate.py`: `conv2rate` | Full (1:1) | plot_timecourse.py | `demo/demo_timecourse_data_analysis.py`<br>`tests/libtimeseries/test_vs_matlab.py` |
 | `demo_neural_data_analysis_data_prep` | -- | Demo script |  | -- |
-| `demo_timecourse_data_analysis` | `demo/demo_timecourse_data_analysis.py` | Partial | Parts 3-4 not ported | -- |
+| `demo_timecourse_data_analysis` | `demo/demo_timecourse_data_analysis.py` | Full | all cells except fig2pdf/figtag2fig/formatfig (figure export/publication formatting) | `tests/libpopulation/test_demo_part34.py` |
 | `draw_errorbar` | `libpopulation/xy_plots.py`: `draw_errorbar` | Full (1:1) | all modes incl. 'patch_tp' | `tests/libtimeseries/test_round8.py` |
 | `errorbar_line` | `libpopulation/xy_plots.py`: `draw_errorbar` | Partial | line mode of draw_errorbar; standalone use not covered | none (may run inside a tested caller) |
 | `errorbar_patch_opaque` | `libpopulation/xy_plots.py`: `draw_errorbar` | Full (1:1) | patch mode of draw_errorbar | none (may run inside a tested caller) |
@@ -134,7 +134,7 @@ The remaining "Not ported" files are not important; left here for later.
 | `plot_mpsths_foreach` | `libtimeseries/population.py`: `plot_mpsths_foreach` | Full (1:1) | population.py | `tests/libtimeseries/test_population.py` |
 | `plot_mpsths_old` | -- | Not ported (unused/legacy) | superseded | -- |
 | `plot_mpsths_table` | `libtimeseries/population.py`: `plot_mpsths_table` | Full (1:1) | population.py | `tests/libtimeseries/test_population.py` |
-| `plot_mtimecourses` | `libtimeseries/plot_timecourse.py`: `plot_mtimecourses` | Partial | plot_timecourse.py; no xdist/n_per_plot>1 | none (may run inside a tested caller) |
+| `plot_mtimecourses` | `libtimeseries/plot_timecourse.py`: `plot_mtimecourses` | Partial | plot_timecourse.py; large_scale + n_per_plot ported; no xdist | `tests/libtimeseries/test_plot_timecourse_options.py`<br>`demo/demo_timecourse_data_analysis.py` |
 | `plot_multiple_psths` | `libtimeseries/population.py`: `plot_multiple_psths` | Full (1:1) | population.py | `tests/libtimeseries/test_population.py` |
 | `plot_neuron_psths` | `libtimeseries/plot_timecourse.py`: `plot_neuron_psths` | Partial | plot_timecourse.py | `libss/demo_analyse_state_space.py`<br>`tests/libss/test_statespace_libss.py` |
 | `plot_psma` | `libtimeseries/plot_timecourse.py`: `plot_psma` | Full (1:1) | plot_timecourse.py | `demo/demo_timecourse_data_analysis.py`<br>`tests/libtimeseries/test_avggrp_test_diff.py` |
@@ -225,8 +225,8 @@ The remaining "Not ported" files are not important; left here for later.
 | `normalize_by_grp` | `libpopulation/grouping.py`: `normalize_by_grp` | Full (1:1) | MATLAB errors (`1:gnumel` with a vector, open item 5); ports the intended per-group loop | `tests/libpopulation/test_round9.py` |
 | `num2bingrp` | -- | Not ported (unused/legacy) |  | -- |
 | `opendata` | -- | Not ported (unused/legacy) |  | -- |
-| `plot_bargrp` | `libpopulation/plotting.py`: `plot_bargrp` | Partial | nonparametric only | `demo/demo_population_analysis_framework.py`<br>`demo/demo_population_functions.py`<br>`tests/libpopulation/test_population_plots.py` |
-| `plot_barpair` | `libpopulation/plotting.py`: `plot_barpair` | Partial | nonparametric only | `demo/demo_population_analysis_framework.py`<br>`demo/demo_population_functions.py`<br>`demo/demo_timecourse_data_analysis.py`<br>`tests/libpopulation/test_population_plots.py` |
+| `plot_bargrp` | `libpopulation/plotting.py`: `plot_bargrp` | Partial | nonpar + par; no evalin column-index shortcut | `demo/demo_population_analysis_framework.py`<br>`demo/demo_population_functions.py`<br>`tests/libpopulation/test_population_plots.py` |
+| `plot_barpair` | `libpopulation/plotting.py`: `plot_barpair` | Full (1:1) | nonpar + par (anova_rm, paired t-test); par_cond errors in MATLAB too | `demo/demo_population_analysis_framework.py`<br>`demo/demo_population_functions.py`<br>`demo/demo_timecourse_data_analysis.py`<br>`tests/libpopulation/test_population_plots.py` |
 | `plot_barpair_grp` | `libpopulation/plotting.py`: `plot_barpair_grp` | Partial | nonparametric only | `demo/demo_timecourse_data_analysis.py`<br>`tests/libpopulation/test_population_plots.py` |
 | `plot_histgrp` | `libpopulation/plotting.py`: `plot_histgrp` | Partial | nonparametric only | `demo/demo_population_functions.py`<br>`tests/libpopulation/test_population_plots.py`<br>`tests/libutil/test_libutil_drawrefs.py` |
 | `plot_histsig` | `libpopulation/plotting.py`: `plot_histsig` | Partial | nonparametric only | `demo/demo_population_functions.py`<br>`tests/libpopulation/test_population_plots.py` |
@@ -250,7 +250,7 @@ The remaining "Not ported" files are not important; left here for later.
 | `plotsqscatter_old` | -- | Not ported (unused/legacy) |  | -- |
 | `polar09` | -- | Not ported (unused/legacy) |  | -- |
 | `show_values` | -- | Not ported (unused/legacy) |  | -- |
-| `test_same_dist` | `libpopulation/stats.py`: `test_same_dist` | Partial | nonparametric path only | none (may run inside a tested caller) |
+| `test_same_dist` | `libpopulation/stats.py`: `test_same_dist` | Full (1:1) | nonpar + par (anova1, Tukey-Kramer multcompare); par_cond errors in MATLAB too | `tests/libpopulation/test_demo_part34.py` |
 | `test_same_dist_old` | -- | Not ported (unused/legacy) |  | -- |
 | `withingrpfun` | -- | Not ported (unused/legacy) |  | -- |
 
@@ -274,7 +274,7 @@ The remaining "Not ported" files are not important; left here for later.
 | `ReadCellDataKey` | `libbigtable/population_data.py`: `read_cell_data_key` | Full (1:1) | population_data.read_cell_data_key | `demo/demo_population_analysis_framework.py`<br>`tests/libbigtable/test_bigtable.py` |
 | `ReadCellDataKey_old` | -- | Not ported (unused/legacy) |  | -- |
 | `ReadDataFileHeader` | `libbigtable/legacy_4key.py`: `read_data_file_header` (stub) | Not ported (unused/legacy) | **won't port (HRK 2026-12-14): 4-part-key loader; stub raises NotImplementedError** | `tests/libbigtable/test_round10.py` |
-| `SaveResults` | `libbigtable/population_data.py`: `save_results` | Full (1:1) | population_data.save_results | `demo/demo_population_analysis_framework.py`<br>`tests/libbigtable/test_bigtable.py` |
+| `SaveResults` | `libbigtable/population_data.py`: `save_results` | Full (1:1) | writes %.5g like MATLAB's dlmwrite (was .10g until 2026-12-16) | `demo/demo_population_analysis_framework.py`<br>`tests/libbigtable/test_bigtable.py` |
 | `StoreResults` | `libbigtable/population_data.py`: `store_results` | Partial | ONE_FILE mode only | `tests/libbigtable/test_bigtable.py` |
 | `TC2array` | `libbigtable/table_utils.py`: `tc2array` | Full (1:1) | matches MATLAB | `tests/libbigtable/test_round10.py` |
 | `WriteData` | `libbigtable/table_utils.py`: `write_data` | Full (1:1) | output bytes match MATLAB (dlmwrite %.5g) | `tests/libbigtable/test_round10.py` |

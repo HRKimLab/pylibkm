@@ -708,6 +708,8 @@ def plot_timecourse(
     import matplotlib.pyplot as plt
 
     _check_plot_timecourse_options(unported, plot_type, event_on_raster, errbar_type)
+    if isinstance(event_header, str):  # MATLAB accepts a char or a cellstr
+        event_header = [event_header]
 
     trigger = np.asarray(trigger, dtype=float).ravel()
     n_trial = trigger.size
@@ -833,7 +835,8 @@ def plot_timecourse(
 def plot_mtimecourses(
     ms_time, trigger, start_time, end_time, grp, *data_streams,
     event=None, event_header=None, n_row: int | None = None, n_col: int | None = None,
-    titles: list | None = None, y_labels: list | None = None, **timecourse_kwargs,
+    titles: list | None = None, y_labels: list | None = None, n_per_plot: int = 1,
+    large_scale: bool = False, **timecourse_kwargs,
 ):
     """Port of libtimeseries/plot_mtimecourses.m: one `plot_timecourse`
     call per data stream, laid out in an `n_row` x `n_col` grid, one
@@ -844,12 +847,21 @@ def plot_mtimecourses(
 
     Not ported (unexercised by this module's one real caller,
     `plot_neuron_psths`/`demo_analyse_state_space.m`): `xdist` (fixed-
-    window mode), `n_per_plot>1` ("superimpose several neurons per
-    panel"), the outside-legend `split_v` cosmetic space reservation, and
+    window mode), the outside-legend `split_v` cosmetic space reservation, and
     all of the axis-tick/margin cosmetic cleanup real MATLAB does via
     `reduce_axis_tick`/`atitle`/manual `set(...)` calls -- matplotlib's
     default spacing is used instead, same "MATLAB figure/axis-layout
     cosmetics" exclusion precedent as elsewhere in this project.
+
+    `large_scale` (MATLAB option; plot_neuron_psths sets it): panels are
+    filled column by column, as MATLAB's setpanel/gnp does; otherwise row
+    by row, as MATLAB's pp(iR, iC) loop does.
+
+    `n_per_plot` (MATLAB plot_mtimecourses.m:143-151, "only works when
+    large_scale = 1" -- ignored otherwise, as in MATLAB): every `n_per_plot`
+    consecutive streams share one panel -- the later ones are drawn into the
+    previous stream's raster/psth axes, with the same colors (MATLAB's own
+    demo comment: "need to implement different colors").
 
     `ms_time` doubles as real MATLAB's stream-vs-timestamp dispatch
     signal: a stream is any data stream whose length equals `len(ms_time)`
@@ -881,7 +893,8 @@ def plot_mtimecourses(
     elif n_col is None:
         n_col = -(-n_v // n_row)
 
-    page_size = n_row * n_col
+    n_per_plot = max(int(n_per_plot), 1) if large_scale else 1
+    page_size = n_row * n_col * n_per_plot
     axes = np.full((2, n_v), None, dtype=object)
     tot_psth: list = [None] * n_v
 
@@ -895,7 +908,11 @@ def plot_mtimecourses(
 
         for j, stream in enumerate(streams_page):
             i_v = page_start + j
-            i_r, i_c = divmod(j, n_col)
+            slot = j // n_per_plot
+            if large_scale:
+                i_c, i_r = divmod(slot, n_row)
+            else:
+                i_r, i_c = divmod(slot, n_col)
             ax_raster = grid[2 * i_r, i_c]
             ax_psth = grid[2 * i_r + 1, i_c]
 
@@ -921,6 +938,9 @@ def plot_mtimecourses(
             if y_labels is not None:
                 ax_psth.set_ylabel(y_labels[i_v])
 
+        for ax_unused in grid.ravel():
+            if not ax_unused.has_data():
+                ax_unused.axis("off")
         fig.tight_layout()
 
     return axes, tot_psth
@@ -930,10 +950,9 @@ def plot_neuron_psths(motor_time, c_neurons, ab, st, ed, grp, *, unit_name=None,
                        n_row: int = 3, n_col: int = 4, **kwargs):
     """Port of libtimeseries/plot_neuron_psths.m: plot psths and run a
     population-clustering analysis for a single-session multi-unit
-    dataset (e.g. Neuropixels/2-photon). `save_fpath`/`n_per_plot`
-    aren't ported (per-panel PNG export and multi-neuron-per-panel
-    overlay -- neither exercised by the one real caller found,
-    `demo_analyse_state_space.m`).
+    dataset (e.g. Neuropixels/2-photon). `n_per_plot` is passed through to
+    plot_mtimecourses (several neurons per panel). `save_fpath` (per-panel
+    file export) isn't ported.
 
     Returns `(axes, avg_psths, pop_psths)`: `avg_psths` is the combined
     `plot_mpsths` result across all units (`homogenize=False`, matching
@@ -946,7 +965,7 @@ def plot_neuron_psths(motor_time, c_neurons, ab, st, ed, grp, *, unit_name=None,
 
     axes, tot_psth = plot_mtimecourses(
         motor_time, ab, st, ed, grp, *c_neurons,
-        event=event, event_header=event_header, n_row=n_row, n_col=n_col, titles=unit_name,
+        event=event, event_header=event_header, n_row=n_row, n_col=n_col, titles=unit_name, large_scale=True,
         **kwargs,
     )
 

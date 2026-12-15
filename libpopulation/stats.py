@@ -123,7 +123,15 @@ def anova1(*groups) -> float:
 
 
 def test_same_dist(x, grp, test_type: str = "nonpar", sig_crit: float = 0.05):
-    """Port of test_same_dist.m, nonparametric path only.
+    """Port of test_same_dist.m (test_type 'nonpar' or 'par').
+
+    test_type='par' (test_same_dist.m:59-96): p_diff = one-way ANOVA
+    (anova1), mc_comparison = MATLAB multcompare's default Tukey-Kramer
+    intervals ([i, j, is_sig], is_sig when the interval excludes 0),
+    mc_means = [group mean, sqrt(MSE/n)] like multcompare's 2nd output,
+    p_pair stays NaN (MATLAB fills it only in the nonpar branch). Groups
+    failing a kstest on their z-scores trigger a warning, as in MATLAB.
+    'par_cond' raises (it errors in MATLAB too: "not implemented yet").
 
     Returns (p_diff, b_non_equal_var, mc_comparison, mc_means, p_pair):
     - p_diff: Mann-Whitney U (2 groups) or Kruskal-Wallis (>2 groups) p-value.
@@ -138,18 +146,14 @@ def test_same_dist(x, grp, test_type: str = "nonpar", sig_crit: float = 0.05):
     - mc_comparison: [n_pairs, 3] array of [i, j, is_sig] (1-based group
       indices, matching MATLAB's convention -- these are used directly as
       bar-plot x-positions downstream, not array indices).
-    - mc_means: always None -- only ever produced by the (unported) ANOVA
-      scaffold in test_same_dist.m and not used by anything downstream of
-      the nonparametric path.
+    - mc_means: None for 'nonpar' (not used downstream); see 'par' above.
     - p_pair: [n_cond, n_cond] pairwise Mann-Whitney U p-values, upper
       triangular, NaN elsewhere. No multiple-comparison correction --
       matches MATLAB's own "I do not compensate for multiple comparisons"
       comment in the nonparametric branch.
     """
-    if test_type != "nonpar":
-        raise NotImplementedError(
-            f"test_same_dist: test_type={test_type!r} (parametric path) is not ported -- see CLAUDE.md"
-        )
+    if test_type not in ("nonpar", "par"):
+        raise NotImplementedError(f"test_same_dist: test_type={test_type!r} is not implemented (MATLAB errors too)")
 
     x = np.atleast_1d(np.asarray(x, dtype=float))
     grp = np.atleast_1d(np.asarray(grp, dtype=float))
@@ -191,6 +195,9 @@ def test_same_dist(x, grp, test_type: str = "nonpar", sig_crit: float = 0.05):
         if p_equal_var < sig_crit:
             warnings.warn(f"equal variance condition does not meet (P={p_equal_var:.2g})")
 
+    if test_type == "par":
+        return _test_same_dist_par(x, grpid, n_cond, sig_crit, b_non_equal_var, p_pair)
+
     if len(gname) == 2:
         g1 = x[grpid == 1]
         g2 = x[grpid == 2]
@@ -213,6 +220,38 @@ def test_same_dist(x, grp, test_type: str = "nonpar", sig_crit: float = 0.05):
     mc_comparison = np.array(rows) if rows else np.empty((0, 3))
 
     return p_diff, b_non_equal_var, mc_comparison, None, p_pair
+
+
+def _test_same_dist_par(x, grpid, n_cond, sig_crit, b_non_equal_var, p_pair):
+    """test_same_dist.m's 'par' branch: anova1 + multcompare (Tukey-Kramer)."""
+    groups = [x[grpid == (i + 1)] for i in range(n_cond)]
+    p_diff = anova1(*groups)
+
+    # normality check per group (kstest on z-scores, warning only)
+    bad = []
+    for i, g in enumerate(groups):
+        if g.size > 1 and np.std(g, ddof=1) > 0:
+            z = (g - g.mean()) / np.std(g, ddof=1)
+            if sp_stats.kstest(z, "norm").pvalue < sig_crit:
+                bad.append(i + 1)
+    if bad:
+        warnings.warn("test_same_diff: grpid %s does not meet normality assumption "
+                      "(Kolmogorov-Smirnov test, kstest)" % " ".join(str(b) for b in bad))
+
+    ns = np.array([g.size for g in groups], dtype=float)
+    means = np.array([g.mean() for g in groups])
+    dfe = ns.sum() - n_cond
+    mse = sum(((g - g.mean()) ** 2).sum() for g in groups) / dfe
+    mc_means = np.column_stack([means, np.sqrt(mse / ns)])
+
+    ci = sp_stats.tukey_hsd(*groups).confidence_interval(confidence_level=1 - sig_crit)
+    rows = []
+    for i in range(n_cond):
+        for j in range(i + 1, n_cond):
+            lo, hi = ci.low[i, j], ci.high[i, j]
+            rows.append([i + 1, j + 1, float(lo * hi > 0)])
+    mc_comparison = np.array(rows) if rows else np.empty((0, 3))
+    return p_diff, b_non_equal_var, mc_comparison, mc_means, p_pair
 
 
 @lru_cache(maxsize=None)

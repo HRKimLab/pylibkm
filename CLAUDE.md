@@ -589,9 +589,9 @@ design decisions.
     `dict_to_psth`/`dict_to_psth_md` derive it via `grp2coloridx` when
     missing, the same way `compute_avggrp.m` itself does, rather than
     requiring every legacy file to be re-saved.
-  - Parts 3-4 of the demo (table-driven batch loading via
-    `load_tabular_dataset_info`, large-scale neuron PSTHs) -- a separate
-    subsystem, still deferred. The `asave_psth`/reload/`plot_barpair`/
+  - **Parts 3-4 of the demo are now ported (2026-12-16)** -- see the `demo/`
+    section below; only the fig2pdf/figtag2fig/formatfig figure-export cells
+    are skipped. The `asave_psth`/reload/`plot_barpair`/
     `plot_barpair_grp` tail of Part 1 **is now ported** too (cases
     06b/13b-13d in `demo_timecourse_data_analysis.py`, once
     `libpopulation`'s `plot_barpair`/`plot_barpair_grp` existed to port it
@@ -801,6 +801,12 @@ design decisions.
   literally `"N=%d, r=%.2f (p=%s)"`) -- explicit scoping decision (user
   confirmed): port the nonparametric core, skip the parametric path
   entirely:
+  - **Update 2026-12-16**: `test_same_dist`'s and `plot_barpair`'s
+    `test_type='par'` are now ported (needed by demo_timecourse_data_analysis.m
+    Part 4): `anova1` + `multcompare`'s default Tukey-Kramer intervals
+    (`scipy.stats.tukey_hsd`), and `anova_rm` + paired t-tests -- exact match
+    to MATLAB (`tests/libpopulation/test_demo_part34.py`). `'par_cond'` errors
+    in MATLAB too. `plotsqscatter`'s `'par'` still raises. Original note:
   - `test_same_dist.m`'s parametric branch (`anova1`/`multcompare`/
     `vartestn`/`kstest`/`ttest`) and every function's `test_type='par'`/
     `'par_cond'` option -- MATLAB-Statistics-Toolbox internals with no
@@ -1706,6 +1712,26 @@ plot can capture a blank frame (a scene-graph timing issue, not a code bug)
 ignores any figure handle created beforehand -- capture the real one via
 `ancestor(ax(1), 'figure')` on its second return value, don't assume `gcf`
 right after the call is it.
+
+The rest of the demo is ported too (2026-12-16): `main_quiz33` (offset psth
+copies), `main_part3` (Part 3, against `Y:\NeuRLab\BatchFiles\example_dataset_table2
+- sheet1.tsv` and `pop_neuron_LocOnV.mat`, whose `event` tables come from the
+sidecar `demo/data/pop_neuron_locon_events.mat`), `main_quantify` (mpsths2rate +
+the 3x3 population-analysis figure) and `main_part4` (plot_mtimecourses,
+plot_neuron_psths incl. `n_per_plot=3`, cluster_psths, serialize_psths). Outputs
+`py_q*/t*/u*/v*.png`; MATLAB references `matlab_q*/t*/u*/v*.png`. Only the
+fig2pdf/figtag2fig/formatfig cells are skipped (figure export tooling).
+Things this round found, all fixed: `plot_timecourse` split a plain-string
+`event_header` into letters; `compute_avggrp`'s paired signrank crashed instead
+of giving NaN when the groups have different non-NaN counts
+(compute_avggrp.m:204-208); `save_results`/`store_results` wrote `.10g` instead of
+MATLAB dlmwrite's `%.5g`, so stats on Python-written files differed slightly;
+`plot_mtimecourses` lacked `large_scale` (column-major panels) and `n_per_plot`.
+Also: `plot_bargrp`'s `yl_sigstar` (passed by the demo) doesn't exist in MATLAB
+and is silently dropped there -- accepted as a no-op here. MATLAB gotcha when
+running these: adding `genpath('Z:\km_lab\km_export\UchidaLab')` puts a second
+`panel.m` first on the path and breaks `setpanel`; add only
+`...\UchidaLab\NeuronClusteringTools` with `-end` (for `auROC`).
 
 `demo/demo_population_analysis_framework.py` ports `libbigtable`'s own
 `demo_population_analysis_framework.m` (`Z:\km_lab\libkm\demo\`, run

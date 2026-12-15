@@ -15,7 +15,7 @@ from scipy import stats as sp_stats
 from libtimeseries.colors import get_cmap
 
 from .grouping import cols2grp, grp2idx, grpname, grpstats
-from .stats import corr_n, friedman_test, gen_reg_line_data, orthogonal_regress
+from .stats import anova_rm, corr_n, friedman_test, gen_reg_line_data, orthogonal_regress, ttest_paired
 from .stats import ranksum as _ranksum
 from .stats import signrank as _signrank
 from .stats import test_same_dist
@@ -155,8 +155,13 @@ def plot_bargrp(
     use_star: bool = False,
     ax=None,
     rng=None,
+    yl_sigstar=None,
 ) -> BarGrpResult:
     """Port of plot_bargrp.m: bar plot with unpaired group comparisons.
+
+    `yl_sigstar` is accepted and ignored: demo_timecourse_data_analysis.m
+    passes it, but plot_bargrp.m has no such option and MATLAB's
+    process_varargin silently drops it (a no-op in MATLAB too).
 
     Not ported: the `evalin('base'/'caller', 'aPD(:,N)')` scalar-column-
     index convenience and `inputname()` auto-labeling (see CLAUDE.md) --
@@ -364,8 +369,19 @@ def plot_barpair(
                 if not np.any(bv):
                     continue
                 p_pair[i_r, i_c] = _signrank(x[bv, i_r], x[bv, i_c])
+    elif test_type == "par":
+        # plot_barpair.m:143-160: repeated-measures ANOVA + paired t-tests
+        b_vr = np.all(~np.isnan(x), axis=1)
+        if n_cond > 1:
+            p_diff = float(np.atleast_1d(anova_rm(x[b_vr, :]))[0])
+        for i_r in range(n_cond):
+            for i_c in range(i_r + 1, n_cond):
+                bv = ~np.isnan(x[:, i_r]) & ~np.isnan(x[:, i_c])
+                if not np.any(bv):
+                    continue
+                p_pair[i_r, i_c] = ttest_paired(x[bv, i_r], x[bv, i_c])
     else:
-        raise NotImplementedError("plot_barpair: test_type='par' (repeated-measures ANOVA) is not ported")
+        raise NotImplementedError(f"plot_barpair: test_type={test_type!r} is not implemented (MATLAB errors too)")
 
     if n_cond == 2:
         _atitle(ax, f"pPairD={_p2s(p_pair[0, 1])},pRepD={_p2s(p_diff)}")

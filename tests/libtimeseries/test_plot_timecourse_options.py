@@ -89,3 +89,34 @@ def test_plot_mpsth_xneuron_plot_type():
 def test_compute_rate_bplotrawch_raises():
     with pytest.raises(NotImplementedError, match="bPlotRawCh"):
         compute_rate("stream", TS, TRIG, -500, 500, bPlotRawCh=1)
+
+
+# --- found while porting demo_timecourse_data_analysis.m Part 4 -------------------------
+
+def test_plot_mtimecourses_n_per_plot_shares_panels():
+    """n_per_plot=3: streams 1-3 share one panel, 4-6 the next (plot_mtimecourses.m:143-151)."""
+    import matplotlib.pyplot as plt
+
+    from libtimeseries.plot_timecourse import plot_mtimecourses
+
+    rng = np.random.default_rng(0)
+    trig = np.arange(1, 11) * 5000.0
+    spikes = [np.sort(rng.uniform(0, 60000, 300)) for _ in range(6)]
+    axes, psths = plot_mtimecourses("timestamp", trig, -1000, 2000, None, *spikes, n_row=1, n_col=2, n_per_plot=3, large_scale=True)
+    assert axes[0, 0] is axes[0, 1] is axes[0, 2]
+    assert axes[0, 3] is axes[0, 4] is axes[0, 5]
+    assert axes[0, 0] is not axes[0, 3]
+    assert len(psths) == 6
+    plt.close("all")
+
+
+def test_plot_timecourse_event_header_as_string():
+    """MATLAB accepts 'RewOn' as well as {'RewOn'}; a plain str used to be split into letters."""
+    import matplotlib.pyplot as plt
+
+    rng = np.random.default_rng(1)
+    trig = np.arange(1, 11) * 5000.0
+    spikes = np.sort(rng.uniform(0, 60000, 300))
+    res = plot_timecourse("timestamp", spikes, trig, -1000, 2000, event=trig + 500, event_header="RewOn")
+    assert list(res.psth.event) == ["RewOn"]
+    plt.close("all")
