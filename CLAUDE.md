@@ -108,6 +108,16 @@ source (see "Known deviations" below).
 - **Decided (HRK, 2026-12-14): `append_psth` and `save_key` are NOT ported** (legacy save format). Stubs
   `libtimeseries.psth_io.append_psth` / `libbigtable.table_utils.save_key` raise `NotImplementedError`.
 
+- **Rule (HRK, 2026-12-15): never silently ignore a MATLAB option.** A ported function that lacks some of
+  its MATLAB options takes `**unported` and calls `libtimeseries/_unported.py:raise_if_unported` with a
+  tuple of the MATLAB-only option names: those raise `NotImplementedError`, any other unknown name raises
+  `TypeError`; unsupported values of a ported option (e.g. `plot_type`) raise too. Done for
+  `plot_timecourse`, `compute_rate`, `plot_mpsths`, `plot_mpsth_xneuron`
+  (`tests/libtimeseries/test_plot_timecourse_options.py`). Doing this found `plot_mpsths` silently
+  skipping MATLAB's default `test_diff=1`; now ported and validated (`ref_mpsths_testdiff.mat`). An option
+  that is a no-op in MATLAB itself (e.g. `plot_mpsth_xneuron`'s `smooth_win`) may be accepted and ignored,
+  with a comment. Apply this to every new or revisited port.
+
 ## Porting status
 
 `PORTING_STATUS.md` lists every MATLAB file in `libtimeseries`/`libpopulation`/`libbigtable`
