@@ -554,7 +554,7 @@ _UNPORTED_PLOT_MPSTHS_OPTIONS = (
 
 # plot_mpsth_xneuron.m options with no Python equivalent (raise if passed).
 _UNPORTED_PLOT_MPSTH_XNEURON_OPTIONS = (
-    "parent_panel", "parent_ax", "axis_type", "cmap", "smooth_win", "x_ref", "y_ref", "fig_title",
+    "parent_panel", "parent_ax", "axis_type",
 )
 
 
@@ -749,6 +749,11 @@ def plot_mpsth_xneuron(
     n_row: int | None = None,
     xl=None,
     plot_type: str = "psth",
+    cmap=None,
+    smooth_win=None,
+    x_ref=0.0,
+    y_ref=np.nan,
+    fig_title: str = "",
     **unported,
 ):
     """Port of libtimeseries/plot_mpsth_xneuron.m -- `plot_type='psth'`
@@ -756,6 +761,13 @@ def plot_mpsth_xneuron(
     plot_timecourse's `use_this_psth` reuse path, out of scope (see
     plot_timecourse.py's own scope notes) and raises, as do the MATLAB
     options in _UNPORTED_PLOT_MPSTH_XNEURON_OPTIONS.
+
+    Same option names/defaults as MATLAB: `cmap` (see colors.resolve_cmap,
+    like plot_mpsths), `x_ref`/`y_ref` (draw_refs; NaN = no line),
+    `fig_title`. `smooth_win` is accepted but has no effect, exactly as in
+    MATLAB (plot_psma.m's smoothing code is commented out). Like MATLAB the
+    legend is kept only on the first and last panel, and the title is
+    `<data title> / <group labels>`.
     """
     import matplotlib.pyplot as plt
 
@@ -766,6 +778,7 @@ def plot_mpsth_xneuron(
         raise NotImplementedError("plot_mpsth_xneuron: plot_type='both' is not ported (needs use_this_psth)")
     if plot_type != "psth":
         raise ValueError(f"Unknown plot_type: {plot_type}")
+    del smooth_win  # no-op in MATLAB too (plot_psma.m:90-91 commented out)
 
     names, psth_list = sort_psth_structs(cpsth)
     n_f = len(names)
@@ -779,22 +792,47 @@ def plot_mpsth_xneuron(
 
     fig, axes = plt.subplots(n_row, n_col, figsize=(4 * n_col, 2.2 * n_row), squeeze=False, sharex=True)
     axes_flat = axes.ravel()
+    if fig_title:
+        fig.suptitle(fig_title)
 
     data_titles = set_mpsth_titles(names)
 
     for i, (name, p) in enumerate(zip(names, psth_list)):
         ax = axes_flat[i]
-        plot_psma(p, eb_type=errbar_type, ax=ax, event_header=event_header, show_legend=(i == 0))
-        ax.axvline(0, color="k", linestyle=":", linewidth=0.5)
+        n_g = p.mean.shape[0] if p.mean is not None and p.mean.ndim == 2 else None
+        line_cmap = resolve_cmap(n_g, cmap) if (cmap is not None and n_g) else None
+        plot_psma(p, eb_type=errbar_type, cmap=line_cmap, ax=ax, event_header=event_header,
+                  show_legend=(i == 0 or i == n_f - 1))
+        if x_ref is not None and not np.isnan(x_ref):
+            ax.axvline(x_ref, color="k", linestyle=":", linewidth=0.5)
+        if y_ref is not None and not np.isnan(y_ref):
+            ax.axhline(y_ref, color="k", linestyle=":", linewidth=0.5)
         if xl is not None:
             ax.set_xlim(xl)
-        ax.set_title(data_titles[i], fontsize=8)
+        ax.set_title(_xneuron_title(data_titles[i], p), fontsize=8)
 
     for ax in axes_flat[n_f:]:
         ax.axis("off")
 
     fig.tight_layout()
     return fig, axes_flat[:n_f], names, psth_list
+
+
+def _xneuron_title(data_title: str, psth) -> str:
+    """plot_mpsth_xneuron.m's title: ginfo.sParams, else 'lbl1,lbl2,', with
+    a line break when that part is longer than 12 chars."""
+    gi = getattr(psth, "ginfo", None)
+    ctr = ""
+    if gi is not None:
+        sp = gi.get("sParams") if isinstance(gi, dict) else getattr(gi, "sParams", None)
+        if sp is not None:
+            ctr = str(sp)
+        else:
+            lbl = gi.get("grp_label") if isinstance(gi, dict) else getattr(gi, "grp_label", None)
+            if lbl is not None:
+                ctr = "".join(f"{l}," for l in np.atleast_1d(lbl))
+    sep = " / \n" if len(ctr) > 12 else " / "
+    return f"{data_title}{sep}{ctr}"
 
 
 def plot_mpsth_xneuron_trials(cpsth: dict, *, errbar_type: str = "none", xl=None, event_header=None,
