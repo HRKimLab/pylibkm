@@ -187,7 +187,12 @@ def _compute_test_diff(
         if base_rsp is not None:
             return np.asarray(base_rsp, dtype=float)[grp_mask]
         if x_base_arr.size == 1:
-            return rate_rsp[grp_mask][:, x == x_base_arr[0]].ravel()
+            b_x = x == x_base_arr[0]
+            if not b_x.any():
+                # no sample exactly at x_base: MATLAB's N-by-0 baseline makes
+                # diff_vals empty (implicit expansion), so pBaseDiff stays NaN
+                return None
+            return rate_rsp[grp_mask][:, b_x].ravel()
         lo, hi = x_base_arr
         b_win = (x >= lo) & (x < hi)
         with np.errstate(invalid="ignore"):
@@ -198,6 +203,8 @@ def _compute_test_diff(
         grp_mask = grpid == i_g
         for i_c in time_idx:
             base_rsp_g = _base_for_group(grp_mask, i_c)
+            if base_rsp_g is None:
+                continue
             diff_vals = rate_rsp[grp_mask, i_c] - base_rsp_g
             diff_vals = diff_vals[~np.isnan(diff_vals)]
             if diff_vals.size == 0:

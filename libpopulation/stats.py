@@ -553,3 +553,24 @@ def auroc(x, y, n_thresh: int = 100) -> float:
     fa[0] = hit[0] = 0.0
     fa[-1] = hit[-1] = 1.0
     return float(np.trapezoid(hit, fa) if hasattr(np, "trapezoid") else np.trapz(hit, fa))
+
+
+def partialcorr(x, y, z):
+    """Stand-in for MATLAB's partialcorr(x, y, z) with vector x, y and a vector
+    or [n, k] matrix z (default 'type','Pearson', 'rows','all'): the Pearson
+    correlation of x and y after regressing both on [1 z], with the t-test on
+    n - 2 - k degrees of freedom. Returns (rho, pval). Like MATLAB's default,
+    a NaN anywhere gives NaN."""
+    x = np.asarray(x, float).ravel()
+    y = np.asarray(y, float).ravel()
+    z = np.asarray(z, float).reshape(x.size, -1)
+    if np.isnan(x).any() or np.isnan(y).any() or np.isnan(z).any():
+        return np.nan, np.nan
+    design = np.column_stack([np.ones(x.size), z])
+    rx = x - design @ np.linalg.lstsq(design, x, rcond=None)[0]
+    ry = y - design @ np.linalg.lstsq(design, y, rcond=None)[0]
+    rho = float(np.dot(rx, ry) / np.sqrt(np.dot(rx, rx) * np.dot(ry, ry)))
+    df = x.size - 2 - z.shape[1]
+    t = rho * np.sqrt(df / max(1.0 - rho**2, np.finfo(float).tiny))
+    pval = float(2 * sp_stats.t.sf(abs(t), df))
+    return rho, pval

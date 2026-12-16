@@ -78,7 +78,7 @@ The remaining "Not ported" files are not important; left here for later.
 | `combine_matfile` | `libtimeseries/psth_ops.py`: `combine_psths` | Full (1:1) | psth_ops.combine_psths; analysis_root is an argument (MATLAB uses global gC); fixes MATLAB's undefined fn{iD} in the duplicate-psth warning | `tests/libtimeseries/test_psth_ops_round2.py`<br>`tests/libtimeseries/test_psth_ops_round3.py` |
 | `combine_psth_trials` | `libtimeseries/population.py`: `combine_psth_trials` | Partial | population.py; subset used by real callers | `tests/libtimeseries/test_population.py` |
 | `combine_psths` | -- | Not ported (unused/legacy) | duplicate of combine_matfile, no callers | -- |
-| `compute_avggrp` | `libtimeseries/avggrp.py`: `compute_avggrp` | Partial | avggrp.py; no test_timediff (anova_rm, ROC, FDR ported) | `tests/libtimeseries/test_avggrp_test_diff.py`<br>`tests/libtimeseries/test_testdiff_vs_matlab.py`<br>`tests/libtimeseries/test_psth_io.py`<br>`tests/libtimeseries/test_psth_ops.py`<br>`tests/libtimeseries/test_psth_ops_round2.py`<br>`tests/libtimeseries/test_psth_ops_round3.py`<br>`tests/libtimeseries/test_vs_matlab.py` |
+| `compute_avggrp` | `libtimeseries/avggrp.py`: `compute_avggrp` | Partial | avggrp.py; no test_timediff (anova_rm, ROC, FDR ported); a scalar x_base with no exact sample leaves pBaseDiff NaN, like MATLAB (round 11) | `tests/libtimeseries/test_avggrp_test_diff.py`<br>`tests/libtimeseries/test_testdiff_vs_matlab.py`<br>`tests/libtimeseries/test_psth_io.py`<br>`tests/libtimeseries/test_psth_ops.py`<br>`tests/libtimeseries/test_psth_ops_round2.py`<br>`tests/libtimeseries/test_psth_ops_round3.py`<br>`tests/libtimeseries/test_vs_matlab.py` |
 | `compute_avggrpMD` | -- | Not ported (unused/legacy) | superseded by compute_avggrpTNC | -- |
 | `compute_avggrpTCN` | -- | Not ported (unused/legacy) | superseded by compute_avggrpTNC | -- |
 | `compute_avggrpTNC` | `libtimeseries/avggrp.py`: `compute_avggrp_tnc` | Partial | avggrp.compute_avggrp_tnc; no stats | `tests/libtimeseries/test_vs_matlab.py` |
@@ -127,10 +127,10 @@ The remaining "Not ported" files are not important; left here for later.
 | `plot_line_events_on_raster` | `libtimeseries/plot_timecourse.py`: `plot_events_on_raster` | Full (1:1) | plot_events_on_raster | none (may run inside a tested caller) |
 | `plot_linesep` | `libtimeseries/plot_utils.py`: `plot_linesep` | Full (1:1) | | `tests/libtimeseries/test_round6.py` |
 | `plot_mpsth_xgrp` | `libtimeseries/population.py`: `plot_mpsth_xgrp` | Partial | axis_type='new' only (parent_ax 'add'/'attach' overlay not ported, no real caller uses it); smoke-tested only (plotting) | `tests/libtimeseries/test_round5.py` |
-| `plot_mpsth_xneuron` | `libtimeseries/population.py`: `plot_mpsth_xneuron` | Partial | population.py; plot_type='psth' only; cmap, x_ref/y_ref, fig_title, smooth_win (no-op as in MATLAB) ported; parent_panel/parent_ax/axis_type raise | `tests/libtimeseries/test_plot_timecourse_options.py`<br>`demo/demo_timecourse_data_analysis.py` |
-| `plot_mpsth_xneuron_trials` | `libtimeseries/population.py`: `plot_mpsth_xneuron_trials` | Partial | plot_type 'psth' only ('both' needs use_this_psth); smooth_win/cmap not passed | `tests/libtimeseries/test_round8.py` |
+| `plot_mpsth_xneuron` | `libtimeseries/population.py`: `plot_mpsth_xneuron` | Partial | population.py; plot_type 'psth' and 'both' (round 11; MATLAB's 'both' crashes); cmap, x_ref/y_ref, fig_title, smooth_win (no-op as in MATLAB) ported; parent_panel/parent_ax/axis_type raise | `tests/libtimeseries/test_plot_timecourse_options.py`<br>`demo/demo_timecourse_data_analysis.py` |
+| `plot_mpsth_xneuron_trials` | `libtimeseries/population.py`: `plot_mpsth_xneuron_trials` | Partial | plot_type 'psth' and 'both' (+trial_lim; returns recomputed psths, MATLAB returns empties); smooth_win/cmap not passed | `tests/libtimeseries/test_round8.py` |
 | `plot_mpsth_xsubject` | -- | Not ported (unused/legacy) | no callers | -- |
-| `plot_mpsths` | `libtimeseries/population.py`: `plot_mpsths` | Partial | population.py; test_diff ported; 17 MATLAB options not ported (raise NotImplementedError) | `tests/libtimeseries/test_testdiff_vs_matlab.py`<br>`tests/libtimeseries/test_plot_timecourse_options.py`<br>`demo/demo_timecourse_data_analysis.py` |
+| `plot_mpsths` | `libtimeseries/population.py`: `plot_mpsths` | Partial | population.py; test_diff, individual_events, tag_grp ported; 15 MATLAB options not ported (raise NotImplementedError) | `tests/libtimeseries/test_testdiff_vs_matlab.py`<br>`tests/libtimeseries/test_plot_timecourse_options.py`<br>`demo/demo_timecourse_data_analysis.py` |
 | `plot_mpsths_foreach` | `libtimeseries/population.py`: `plot_mpsths_foreach` | Full (1:1) | population.py | `tests/libtimeseries/test_population.py` |
 | `plot_mpsths_old` | -- | Not ported (unused/legacy) | superseded | -- |
 | `plot_mpsths_table` | `libtimeseries/population.py`: `plot_mpsths_table` | Full (1:1) | population.py | `tests/libtimeseries/test_population.py` |
@@ -143,7 +143,7 @@ The remaining "Not ported" files are not important; left here for later.
 | `plot_psth_xcorr` | `libtimeseries/population.py`: `plot_psth_xcorr` | Partial | correlation matrix (r, p) matches MATLAB `corr(...,'rows','pairwise')`; the average panel ignores `grp` (our plot_mpsths has no avg_grp) | `tests/libtimeseries/test_round7.py` |
 | `plot_raster_array` | `libtimeseries/plot_timecourse.py`: `plot_raster_array` | Full (1:1) | plot_timecourse.py | `tests/libutil/test_libutil_drawrefs.py` |
 | `plot_session_timecourse` | -- | Not ported (unused/legacy) | only deprecated caller | -- |
-| `plot_timecourse` | `libtimeseries/plot_timecourse.py`: `plot_timecourse` | Partial | plot_timecourse.py; no stream_2D/hist/lick/use_this_psth/estimator etc. (unported options raise NotImplementedError) | `tests/libtimeseries/test_plot_timecourse_options.py`<br>`tests/libtimeseries/test_testdiff_vs_matlab.py`<br>`demo/demo_timecourse_data_analysis.py`<br>`tests/libpopulation/test_population_plots.py`<br>`tests/libutil/test_libutil_drawrefs.py` |
+| `plot_timecourse` | `libtimeseries/plot_timecourse.py`: `plot_timecourse` | Partial | plot_timecourse.py; use_this_psth (rate_rsp form, round 11); no stream_2D/hist/lick/estimator etc. (unported options raise NotImplementedError) | `tests/libtimeseries/test_plot_timecourse_options.py`<br>`tests/libtimeseries/test_testdiff_vs_matlab.py`<br>`demo/demo_timecourse_data_analysis.py`<br>`tests/libpopulation/test_population_plots.py`<br>`tests/libutil/test_libutil_drawrefs.py` |
 | `plot_timecourseMD` | `libtimeseries/timecourse.py`: `plot_timecourse_md` | Partial | timecourse.plot_timecourse_md; stream only | `libss/demo_analyse_state_space.py` |
 | `plot_tuningfunc` | -- | Not ported (unused/legacy) | no callers | -- |
 | `plotraster_array` | -- | Not ported (unused/legacy) | no callers (plot_raster_array.m is the live one) | -- |
@@ -152,7 +152,7 @@ The remaining "Not ported" files are not important; left here for later.
 | `psth2pd` | -- | Not ported (unused/legacy) | no callers | -- |
 | `psth2pdcol` | -- | Not ported (unused/legacy) | no callers | -- |
 | `psth2pdidx` | -- | Not ported (unused/legacy) | only used by dead psth2pdcol | -- |
-| `psth2rate` | `libtimeseries/psth2rate.py`: `psth2rate` | Partial | psth2rate.py; no peaktime/peak/dy/sum modes, no trial_rate output | none (may run inside a tested caller) |
+| `psth2rate` | `libtimeseries/psth2rate.py`: `psth2rate` | Partial | psth2rate.py; numeric windows + 'peaktime'/'peak' (round 11); no dy/sum modes, no trial_rate output | `tests/libtimeseries/test_round11.py` |
 | `psth2time` | `libtimeseries/psth2rate.py`: `psth2time` | Partial | psth2rate.py; no cell-array trigger | none (may run inside a tested caller) |
 | `psth2tuningfunc` | `libtimeseries/psth2rate.py`: `psth2tuningfunc` | Full (1:1) | also returns the per-trial rates and remapped grp (MATLAB declares them but never sets them); `remap_array` ported to `libutil/remap_array.py` | `tests/libtimeseries/test_round5.py` |
 | `psths2array` | `libtimeseries/psth2rate.py`: `psths2array` | Partial | debug imagesc panels not drawn; MATLAB's broken length-mismatch error message becomes a ValueError | `tests/libtimeseries/test_round5.py` |
@@ -225,7 +225,7 @@ The remaining "Not ported" files are not important; left here for later.
 | `normalize_by_grp` | `libpopulation/grouping.py`: `normalize_by_grp` | Full (1:1) | MATLAB errors (`1:gnumel` with a vector, open item 5); ports the intended per-group loop | `tests/libpopulation/test_round9.py` |
 | `num2bingrp` | -- | Not ported (unused/legacy) |  | -- |
 | `opendata` | -- | Not ported (unused/legacy) |  | -- |
-| `plot_bargrp` | `libpopulation/plotting.py`: `plot_bargrp` | Partial | nonpar + par; no evalin column-index shortcut | `demo/demo_population_analysis_framework.py`<br>`demo/demo_population_functions.py`<br>`tests/libpopulation/test_population_plots.py` |
+| `plot_bargrp` | `libpopulation/plotting.py`: `plot_bargrp` | Partial | nonpar + par; no evalin column-index shortcut; MATLAB errors on `use_star` when a group is n.s. (`hStar` unset, line 271) -- Python just draws no star | `demo/demo_population_analysis_framework.py`<br>`demo/demo_population_functions.py`<br>`tests/libpopulation/test_population_plots.py` |
 | `plot_barpair` | `libpopulation/plotting.py`: `plot_barpair` | Full (1:1) | nonpar + par (anova_rm, paired t-test); par_cond errors in MATLAB too | `demo/demo_population_analysis_framework.py`<br>`demo/demo_population_functions.py`<br>`demo/demo_timecourse_data_analysis.py`<br>`tests/libpopulation/test_population_plots.py` |
 | `plot_barpair_grp` | `libpopulation/plotting.py`: `plot_barpair_grp` | Partial | nonparametric only | `demo/demo_timecourse_data_analysis.py`<br>`tests/libpopulation/test_population_plots.py` |
 | `plot_histgrp` | `libpopulation/plotting.py`: `plot_histgrp` | Partial | nonparametric only | `demo/demo_population_functions.py`<br>`tests/libpopulation/test_population_plots.py`<br>`tests/libutil/test_libutil_drawrefs.py` |
@@ -236,7 +236,7 @@ The remaining "Not ported" files are not important; left here for later.
 | `plot_mxmygrp_tr` | `libtimeseries/plotting.py`: `plot_mxmygrp_tr` | Full (1:1) | libtimeseries/plotting.py | none (may run inside a tested caller) |
 | `plot_outcome_grp` | -- | Not ported (unused/legacy) |  | -- |
 | `plot_psychometric` | -- | Not ported (unused/legacy) |  | -- |
-| `plot_scatter` | `libpopulation/plotting.py`: `plot_scatter` | Partial | nonparametric only; no inputname labels | `demo/demo_population_analysis_framework.py`<br>`demo/demo_population_functions.py`<br>`tests/libpopulation/test_population_plots.py` |
+| `plot_scatter` | `libpopulation/plotting.py`: `plot_scatter` | Partial | nonparametric only; no inputname labels; `grp_lim` (round 11) | `demo/demo_population_analysis_framework.py`<br>`demo/demo_population_functions.py`<br>`tests/libpopulation/test_population_plots.py` |
 | `plot_xmyerr` | `libpopulation/xy_plots.py`: `plot_xmyerr` | Full (1:1) | xy_plots.py | `demo/demo_population_functions.py`<br>`tests/libpopulation/test_population_plots.py` |
 | `plot_xmygrp` | `libpopulation/xy_plots.py`: `plot_xmygrp` | Full (1:1) | xy_plots.py | `demo/demo_population_functions.py` |
 | `plot_xyerr` | `libpopulation/xy_plots.py`: `plot_xyerr` | Full (1:1) | xy_plots.py | `demo/demo_population_functions.py`<br>`tests/libpopulation/test_population_plots.py` |
@@ -245,7 +245,7 @@ The remaining "Not ported" files are not important; left here for later.
 | `plotm_scatter` | -- | Not ported (unused/legacy) |  | -- |
 | `plotm_xygrp` | -- | Not ported (unused/legacy) |  | -- |
 | `plotmatrix_ext` | -- | Not ported (unused/legacy) |  | -- |
-| `plotsqscatter` | `libpopulation/plotting.py`: `plotsqscatter` | Partial | nonparametric only | `demo/demo_population_analysis_framework.py`<br>`demo/demo_population_functions.py`<br>`tests/libpopulation/test_population_plots.py` |
+| `plotsqscatter` | `libpopulation/plotting.py`: `plotsqscatter` | Partial | nonparametric only; default range via setlim.m (7% margin, [-1 1] if all NaN; round 11) | `demo/demo_population_analysis_framework.py`<br>`demo/demo_population_functions.py`<br>`tests/libpopulation/test_population_plots.py` |
 | `plotsqscatter_hist` | -- | Not ported (unused/legacy) |  | -- |
 | `plotsqscatter_old` | -- | Not ported (unused/legacy) |  | -- |
 | `polar09` | -- | Not ported (unused/legacy) |  | -- |

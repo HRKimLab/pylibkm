@@ -176,6 +176,17 @@ Dependencies: numpy, scipy, matplotlib, scikit-learn (PCA), pytest.
   `libbigtable/table_utils.py` with `write_data` (WriteData.m; dlmwrite rows are %.5g with \n, header \r\n),
   `generate_header`, `tc2array`, `pd2tb` (cell grid only), `add_pcd_col` (returns a new PopulationData),
   `save_table` (names + values, via store_results). Legacy 4-key/old-format loaders still unported.
+- Round 11 (`tests/libtimeseries/test_round11.py`, `ref_round11.mat`; for the DARamping script ports
+  in pybatchrun): `psth2rate` 'peaktime'/'peak', `plot_psma`/`plot_mpsths` `tag_grp` and
+  `individual_events`, `libpopulation.stats.partialcorr`, `plot_scatter` `grp_lim`, `plotsqscatter`
+  default range via setlim.m, `compute_avggrp` leaving pBaseDiff NaN when no sample equals a scalar
+  `x_base` (Python used to crash), and `plot_timecourse(use_this_psth=psth)` (rate_rsp form only), which
+  enables `plot_mpsth_xneuron`/`plot_mpsth_xneuron_trials` `plot_type='both'` (setpanel/gnp pages:
+  column-major, new figure every n_row*n_col). MATLAB's own `plot_mpsth_xneuron(...,'both')` crashes
+  (passes an axes as `parent_panel`) and `plot_mpsth_xneuron_trials`'s 3rd output is a 0x2 handle array,
+  not psths; Python returns the recomputed psths (checked against MATLAB compute_avggrp, 1e-15).
+  Gotcha found porting DARMP_*_PLOT_SESSION.m: `[pPair pRef] = plot_barpair(...)` binds grp_means/grp_sem,
+  not p-values -- keep MATLAB's names but store the means/SEMs.
 - `grouping.py` -- `grp2coloridx`: assigns 1-based group ids + colormap from a grouping variable
 - `colors.py` -- `get_cmap` (group colors) and `get_parula_cmap` (MATLAB's default
   `imagesc`/`image()` colormap since R2014b -- not a matplotlib built-in, so the exact

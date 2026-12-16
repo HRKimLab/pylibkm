@@ -14,7 +14,7 @@ import numpy as np
 from .avggrp import Psth, compute_avggrp
 from .colors import get_cmap, get_parula_cmap, resolve_cmap
 from .grouping import grp2coloridx
-from .plot_timecourse import get_plot_range, image_continuous_array, mark_group_on_plot, plot_events_on_psth, plot_psma
+from .plot_timecourse import get_plot_range, image_continuous_array, mark_group_on_plot, plot_events_on_psth, plot_psma, plot_timecourse
 
 # is_sk_member/is_uk_member are real libpopulation files (filter_psth.m's
 # own MATLAB dependencies), imported here the same "backwards-looking"
@@ -547,8 +547,8 @@ def select_representative_psths(psths: dict, per_subject: int) -> tuple[dict, in
 
 # plot_mpsths.m options with no Python equivalent (raise if passed).
 _UNPORTED_PLOT_MPSTHS_OPTIONS = (
-    "y_sigmark", "pct_basediff", "individual_events", "line_color", "smooth_win", "h_psth", "avg_grp",
-    "tag_grp", "sort_by_grp", "norm_method", "psth_sort_format", "legend_gnum", "auto_filter_x",
+    "y_sigmark", "pct_basediff", "line_color", "smooth_win", "h_psth", "avg_grp",
+    "sort_by_grp", "norm_method", "psth_sort_format", "legend_gnum", "auto_filter_x",
     "color_event_by_grp", "check_event_timing", "use_subgrp_psths", "grp_order_only",
 )
 
@@ -583,9 +583,16 @@ def plot_mpsths(
     test_type: str = "nonpar",
     x_base=-1.0,
     mark_diff: bool = False,
+    individual_events: bool | None = None,
+    tag_grp: bool = False,
     **unported,
 ):
     """Port of libtimeseries/plot_mpsths.m.
+
+    `individual_events` (plot_mpsths.m:82-87): draw event markers on each
+    individual psth; defaults to `individual_psths`, and True without
+    individual_psths raises like MATLAB. `tag_grp`: passed to plot_psma, which
+    tags each group's artists 'G<i>' (matplotlib gid).
 
     `test_diff` (default True, like MATLAB) runs compute_avggrp's tests on
     the per-session group means with btw_grp_test='paired' and test_bin=1
@@ -656,8 +663,13 @@ def plot_mpsths(
 
     line_color = resolve_cmap(n_grp, cmap)
 
+    if individual_events is None:
+        individual_events = individual_psths
+    elif individual_events and not individual_psths:
+        raise ValueError("individual_psths should be on to see individual_events")
+
     if plot_type == "line" and individual_psths:
-        tmp_header = event_header if event_header else None
+        tmp_header = (event_header if event_header else None) if individual_events else None
         for p in psth_list:
             plot_psma(
                 p,
@@ -668,6 +680,7 @@ def plot_mpsths(
                 subsample_x=subsample_x,
                 show_legend=False,
                 grp_xlim=grp_xlim,
+                tag_grp=tag_grp,
             )
 
     comb_means = np.full((n_psth * n_grp, x.size), np.nan)
@@ -706,6 +719,7 @@ def plot_mpsths(
             subsample_x=subsample_x,
             grp_xlim=grp_xlim,
             mark_diff=mark_diff,
+            tag_grp=tag_grp,
         )
         ax.axvline(0, color="k", linestyle=":", linewidth=0.5)
         ax.axhline(0, color="k", linestyle=":", linewidth=0.5)
@@ -756,11 +770,11 @@ def plot_mpsth_xneuron(
     fig_title: str = "",
     **unported,
 ):
-    """Port of libtimeseries/plot_mpsth_xneuron.m -- `plot_type='psth'`
-    only (the default, and what the demo uses). `plot_type='both'` needs
-    plot_timecourse's `use_this_psth` reuse path, out of scope (see
-    plot_timecourse.py's own scope notes) and raises, as do the MATLAB
-    options in _UNPORTED_PLOT_MPSTH_XNEURON_OPTIONS.
+    """Port of libtimeseries/plot_mpsth_xneuron.m. `plot_type='psth'`
+    (default) draws mean+/-SEM per panel; `'both'` draws each psth's trials
+    (raster) above its psth through plot_timecourse(use_this_psth=psth),
+    needing `rate_rsp`. The MATLAB options in
+    _UNPORTED_PLOT_MPSTH_XNEURON_OPTIONS raise.
 
     Same option names/defaults as MATLAB: `cmap` (see colors.resolve_cmap,
     like plot_mpsths), `x_ref`/`y_ref` (draw_refs; NaN = no line),
@@ -774,9 +788,7 @@ def plot_mpsth_xneuron(
     from ._unported import raise_if_unported
 
     raise_if_unported("plot_mpsth_xneuron", unported, _UNPORTED_PLOT_MPSTH_XNEURON_OPTIONS)
-    if plot_type == "both":
-        raise NotImplementedError("plot_mpsth_xneuron: plot_type='both' is not ported (needs use_this_psth)")
-    if plot_type != "psth":
+    if plot_type not in ("psth", "both"):
         raise ValueError(f"Unknown plot_type: {plot_type}")
     del smooth_win  # no-op in MATLAB too (plot_psma.m:90-91 commented out)
 
@@ -790,19 +802,48 @@ def plot_mpsth_xneuron(
     elif n_col is None:
         n_col = int(np.ceil(n_f / n_row))
 
-    fig, axes = plt.subplots(n_row, n_col, figsize=(4 * n_col, 2.2 * n_row), squeeze=False, sharex=True)
-    axes_flat = axes.ravel()
+    if plot_type == "both":
+        # setpanel/gnp: column-major panels; a new figure every n_row*n_col
+        n_page = n_row * n_col
+        figs = []
+        cells = []
+        for k in range(n_f):
+            if k % n_page == 0:
+                figs.append(plt.figure(figsize=(4 * n_col, 4 * n_row)))
+                gs = figs[-1].add_gridspec(n_row, n_col)
+            j = k % n_page
+            cells.append((figs[-1], gs[j % n_row, j // n_row]))
+        fig = figs[0]
+        axes_flat = np.empty(max(n_f, 1), dtype=object)
+    else:
+        fig, axes = plt.subplots(n_row, n_col, figsize=(4 * n_col, 2.2 * n_row), squeeze=False, sharex=True)
+        axes_flat = axes.ravel()
     if fig_title:
         fig.suptitle(fig_title)
 
     data_titles = set_mpsth_titles(names)
 
     for i, (name, p) in enumerate(zip(names, psth_list)):
-        ax = axes_flat[i]
-        n_g = p.mean.shape[0] if p.mean is not None and p.mean.ndim == 2 else None
-        line_cmap = resolve_cmap(n_g, cmap) if (cmap is not None and n_g) else None
-        plot_psma(p, eb_type=errbar_type, cmap=line_cmap, ax=ax, event_header=event_header,
-                  show_legend=(i == 0 or i == n_f - 1))
+        if plot_type == "both":
+            # plot_mpsth_xneuron.m:105-109: raster + psth in the panel
+            # (generate_axis split_v [0.7 0.3])
+            f_i, cell = cells[i]
+            sub = cell.subgridspec(2, 1, height_ratios=[0.7, 0.3], hspace=0.05)
+            ax_r, ax_p = f_i.add_subplot(sub[0]), f_i.add_subplot(sub[1])
+            with contextlib.redirect_stdout(io.StringIO()):
+                res = plot_timecourse("stream", None, None, None, None, use_this_psth=p, ax_raster=ax_r,
+                                      ax_psth=ax_p, errbar_type="patch")
+            if not (i == 0 or i == n_f - 1) and ax_p.get_legend() is not None:
+                ax_p.get_legend().remove()
+            axes_flat[i] = ax_r
+            ax = ax_r
+            psth_list[i] = res.psth
+        else:
+            ax = axes_flat[i]
+            n_g = p.mean.shape[0] if p.mean is not None and p.mean.ndim == 2 else None
+            line_cmap = resolve_cmap(n_g, cmap) if (cmap is not None and n_g) else None
+            plot_psma(p, eb_type=errbar_type, cmap=line_cmap, ax=ax, event_header=event_header,
+                      show_legend=(i == 0 or i == n_f - 1))
         if x_ref is not None and not np.isnan(x_ref):
             ax.axvline(x_ref, color="k", linestyle=":", linewidth=0.5)
         if y_ref is not None and not np.isnan(y_ref):
@@ -811,10 +852,12 @@ def plot_mpsth_xneuron(
             ax.set_xlim(xl)
         ax.set_title(_xneuron_title(data_titles[i], p), fontsize=8)
 
-    for ax in axes_flat[n_f:]:
-        ax.axis("off")
-
-    fig.tight_layout()
+    if plot_type == "both":
+        fig._pylibkm_pages = figs  # every page (MATLAB: one figure per gnp page)
+    if plot_type != "both":
+        for ax in axes_flat[n_f:]:
+            ax.axis("off")
+        fig.tight_layout()
     return fig, axes_flat[:n_f], names, psth_list
 
 
@@ -836,16 +879,33 @@ def _xneuron_title(data_title: str, psth) -> str:
 
 
 def plot_mpsth_xneuron_trials(cpsth: dict, *, errbar_type: str = "none", xl=None, event_header=None,
-                              n_row=None, n_col=None, plot_type: str = "psth"):
-    """Port of plot_mpsth_xneuron_trials.m, `plot_type='psth'` (default; what
-    its real caller pop_DA_Uncertainty_v2.m uses). One panel per psth, sorted
-    by unit key, titled `<name> / <group labels>` like MATLAB. 'both' needs
-    plot_timecourse's use_this_psth path (not ported) and raises.
+                              n_row=None, n_col=None, plot_type: str = "psth", trial_lim=None):
+    """Port of plot_mpsth_xneuron_trials.m. One panel per psth, sorted by
+    unit key, titled `<name> / <group labels>` like MATLAB. `plot_type`
+    'psth' (default) or 'both' (trial raster + psth via plot_timecourse's
+    use_this_psth; with 'both' the returned psths are the recomputed ones,
+    like MATLAB's cPSTH output, and `trial_lim` = [first, last] (1-based)
+    sets every other trial's grp to NaN first).
     Returns (fig, axes, psths dict in sorted order)."""
-    if plot_type != "psth":
-        raise NotImplementedError("plot_mpsth_xneuron_trials: only plot_type='psth' is ported")
+    if plot_type not in ("psth", "both"):
+        raise ValueError(f"Unknown plot_type: {plot_type}")
+    if plot_type == "both":
+        import copy
+
+        cpsth = dict(cpsth)
+        for k, p in cpsth.items():
+            if getattr(p, "rate_rsp", None) is None or np.size(p.rate_rsp) == 0:
+                raise ValueError("psth.rate_rsp is not valid")
+            if trial_lim is not None:
+                p = copy.copy(p)
+                g = np.array(p.grp, dtype=float)
+                keep = np.zeros(g.shape[0], dtype=bool)
+                keep[int(trial_lim[0]) - 1:int(trial_lim[1])] = True
+                g[~keep] = np.nan
+                p.grp = g
+                cpsth[k] = p
     fig, axes, names, psth_list = plot_mpsth_xneuron(cpsth, event_header=event_header, errbar_type=errbar_type,
-                                                    n_row=n_row, n_col=n_col, xl=xl)
+                                                    n_row=n_row, n_col=n_col, xl=xl, plot_type=plot_type)
     titles = set_mpsth_titles(names)
     for ax, t, p in zip(axes, titles, psth_list):
         gi = getattr(p, "ginfo", None)

@@ -81,8 +81,8 @@ def test_plot_mpsth_xneuron_trials_smoke():
     ps = {f"m1s{k}r1": _psth(x, rng.normal(size=(6, 10)), np.repeat([1.0, 2.0], 3)) for k in (2, 1)}
     fig, axes, out = plot_mpsth_xneuron_trials(ps)
     assert list(out) == ["m1s1r1", "m1s2r1"] and len(axes) == 2
-    with pytest.raises(NotImplementedError):
-        plot_mpsth_xneuron_trials(ps, plot_type="both")
+    with pytest.raises(ValueError):  # 'both' is ported now (test_round11.py)
+        plot_mpsth_xneuron_trials(ps, plot_type="x")
 
 
 def test_draw_errorbar_patch_tp():

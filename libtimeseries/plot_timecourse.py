@@ -485,8 +485,12 @@ def plot_psma(
     y_sigmark: float | None = None,
     marker_size: float = 2.5,
     sig_crit: float = 0.05,
+    tag_grp: bool = False,
 ):
     """Port of libtimeseries/plot_psma.m: mean +/- SEM per group.
+
+    `tag_grp` (plot_psma.m:125-127): tag each group's artists 'G<i>' -- set as
+    the matplotlib gid, the stand-in for MATLAB's graphics 'tag'.
 
     `mark_diff` (real MATLAB default: on) draws pDiff/pBaseDiff
     significance markers -- gray filled squares along the bottom of the
@@ -540,7 +544,12 @@ def plot_psma(
         color = cmap[i0]
         xv, mv, sv = x[is_valid], mean_rate[i0, is_valid], psth.sem[i0, is_valid]
         # plot_psma.m:124 -> draw_errorbar.m (libpopulation/xy_plots.py port)
+        before = set(map(id, ax.get_children())) if tag_grp else None
         line = draw_errorbar(xv, mv, sv, color, eb_type, ax)
+        if tag_grp:
+            for art in ax.get_children():
+                if id(art) not in before:
+                    art.set_gid(f"G{int(i_g)}")
         handles[int(i_g)] = (line, str(psth.gname[i0]))
 
     xl, yl = get_plot_range(psth)
@@ -619,7 +628,7 @@ def _sort_trial_order(grp, trigger):
 # Passing any of them raises instead of being silently ignored.
 _UNPORTED_PLOT_TIMECOURSE_OPTIONS = (
     "bPlotRawCh", "estimator", "psth_type", "hist_bin", "errbar_crit", "psth_legend",
-    "show_legend", "adj_xl", "parent_panel", "split_v", "lick", "legend_gnum", "use_this_psth",
+    "show_legend", "adj_xl", "parent_panel", "split_v", "lick", "legend_gnum",
     "base_rsp", "raster_size", "convert", "set_lim", "grp_xlim", "show_colorbar", "event_ts",
     "b_valid", "test_timediff",
 )
@@ -680,9 +689,17 @@ def plot_timecourse(
     roc=0,
     roc_base_grpid=None,
     FDR=None,
+    use_this_psth=None,
     **unported,
 ):
     """Port of libtimeseries/plot_timecourse.m (non-MD single-channel raster+PSTH).
+
+    `use_this_psth` (plot_timecourse.m:146-171, 292-311): plot an already
+    computed trial structure -- an object with `x`, `rate_rsp` [trial, time]
+    and a numeric `grp` -- instead of computing rates from `ts_resp`
+    (ignored, like trigger/trial_start/trial_end, which become zeros). Only
+    the `rate_rsp` form is ported; MATLAB's `array_rsp` form (timestamp data,
+    recomputed through compute_rate) raises.
 
     `test_bin` (samples between tested timepoints, before `resample_bin`
     downsampling) defaults to 10 like plot_timecourse.m:84. MATLAB always
@@ -703,13 +720,27 @@ def plot_timecourse(
     Still not ported (see CLAUDE.md): `roc`/auROC, `test_timediff`/3-way
     `anovan`, FDR correction, table-based `grp`, `'stream_2D'`/
     `'stream_lineplot'` plotting, `psth_type='hist'`, the `'lick'` raster
-    overlay, `use_this_psth` reuse.
+    overlay.
     """
     import matplotlib.pyplot as plt
 
     _check_plot_timecourse_options(unported, plot_type, event_on_raster, errbar_type)
     if isinstance(event_header, str):  # MATLAB accepts a char or a cellstr
         event_header = [event_header]
+
+    if use_this_psth is not None:
+        rr = getattr(use_this_psth, "rate_rsp", None)
+        if rr is None or np.size(rr) == 0:
+            if getattr(use_this_psth, "array_rsp", None) is not None:
+                raise NotImplementedError("plot_timecourse: use_this_psth with array_rsp (timestamp) is not ported")
+            raise ValueError("use_this_psth should have fields x, rate_rsp and grp")
+        grp = np.asarray(use_this_psth.grp, dtype=float)
+        n_ut = grp.shape[0]
+        rr = np.asarray(rr, dtype=float)
+        if rr.shape[0] != n_ut:
+            raise ValueError(f"# of rows (trial) in rate_rsp ({rr.shape[0]}) should match with that of grp ({n_ut})")
+        # dummy timing (MATLAB: zeros, so already-aligned events stay put)
+        trigger = trial_start = trial_end = np.zeros(n_ut)
 
     trigger = np.asarray(trigger, dtype=float).ravel()
     n_trial = trigger.size
@@ -731,16 +762,25 @@ def plot_timecourse(
         b_valid &= ~np.isnan(trial_end_arr)
     grp[~b_valid, :] = np.nan
 
-    x, rate_rsp, array_rsp, _base_rate = compute_rate(
-        data_type,
-        ts_resp,
-        trigger,
-        trial_start,
-        trial_end,
-        win_len=win_len,
-        base_sub_win=base_sub_win,
-        distance_edge=distance_edge,
-    )
+    if use_this_psth is not None:
+        x = np.asarray(use_this_psth.x, dtype=float).ravel()
+        rate_rsp = np.asarray(use_this_psth.rate_rsp, dtype=float)
+        array_rsp = rate_rsp
+        if base_sub_win is not None and np.size(base_sub_win) == 2:
+            bw = np.asarray(base_sub_win, dtype=float).ravel()
+            base_rate = np.mean(array_rsp[:, (x >= bw[0]) & (x < bw[1])], axis=1)
+            rate_rsp = rate_rsp - base_rate[:, None]
+    else:
+        x, rate_rsp, array_rsp, _base_rate = compute_rate(
+            data_type,
+            ts_resp,
+            trigger,
+            trial_start,
+            trial_end,
+            win_len=win_len,
+            base_sub_win=base_sub_win,
+            distance_edge=distance_edge,
+        )
 
     psth = compute_avggrp(
         x, rate_rsp, grp, grp_lim=grp_lim, valid_x_crit=valid_x_crit, resample_bin=resample_bin,

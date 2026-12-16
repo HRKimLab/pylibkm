@@ -47,11 +47,15 @@ def psth2time(psth: Psth, trigger, win: np.ndarray) -> tuple[np.ndarray, np.ndar
 
 
 def psth2rate(psth: Psth, trigger, win: np.ndarray, func=None) -> np.ndarray:
-    """Port of psth2rate.m's default (`otherwise`) branch only -- the
-    string-keyword `func` special cases ('peaktime'/'peak'/'dy'/'sum')
-    aren't exercised by any real caller in this port, so they're not
-    implemented (matches this project's "port what's real" precedent).
+    """Port of psth2rate.m: the default (`otherwise`, a callable) branch and
+    the string keywords 'peaktime' (x of the max of psth.mean in the window)
+    and 'peak' (that max). 'dy'/'sum' raise NotImplementedError, and so does
+    the bTrialData trial-by-trial output, which isn't ported.
     Returns mean_rate, shape [n_grp]."""
+    if isinstance(func, str):
+        if func not in ("peaktime", "peak"):
+            raise NotImplementedError(f"psth2rate func={func!r} is not ported (only 'peaktime'/'peak' or a callable)")
+        return _psth2rate_peak(psth, trigger, win, func)
     if func is None:
         func = lambda x: np.nanmean(x)  # noqa: E731 -- matches MATLAB's @(x) nanmean(x,2) default
 
@@ -71,6 +75,27 @@ def psth2rate(psth: Psth, trigger, win: np.ndarray, func=None) -> np.ndarray:
             continue
         mean_rate[i_g] = func(psth.mean[i_g, b_v])
     return mean_rate
+
+
+def _psth2rate_peak(psth: Psth, trigger, win, kind: str) -> np.ndarray:
+    """psth2rate.m 'peaktime'/'peak' cases: NaN outside the valid window
+    (same window + numel > n_grp/3 rule as the default branch), then nanmax
+    per group. An all-NaN group gives NaN for both."""
+    _trig, win_expanded = psth2time(psth, trigger, win)
+    x = np.ravel(psth.x)
+    tmp = np.array(psth.mean, dtype=float)
+    for i_g in range(tmp.shape[0]):
+        lo, hi = win_expanded[i_g]
+        b_v = np.zeros(x.shape, bool) if (np.isnan(lo) or np.isnan(hi)) else (x >= lo) & (x < hi)
+        b_v &= psth.numel[i_g, :] > (psth.n_grp[i_g] / 3)
+        tmp[i_g, ~b_v] = np.nan
+    out = np.full(tmp.shape[0], np.nan)
+    for i_g, row in enumerate(tmp):
+        if np.all(np.isnan(row)):
+            continue
+        i_m = int(np.nanargmax(row))  # first max, like MATLAB max
+        out[i_g] = x[i_m] if kind == "peaktime" else row[i_m]
+    return out
 
 
 def mpsths2rate(cpsth: dict, trigger, win, func=None) -> np.ndarray:

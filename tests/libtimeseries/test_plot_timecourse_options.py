@@ -80,8 +80,7 @@ def test_plot_mpsth_xneuron_unported_option_raises(name):
 
 
 def test_plot_mpsth_xneuron_plot_type():
-    with pytest.raises(NotImplementedError):
-        plot_mpsth_xneuron({}, plot_type="both")
+    # 'both' is ported (round 11, test_round11.py); unknown values still raise
     with pytest.raises(ValueError):
         plot_mpsth_xneuron({}, plot_type="x")
 

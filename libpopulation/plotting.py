@@ -9,6 +9,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 import matplotlib.pyplot as plt
+import warnings
+
 import numpy as np
 from scipy import stats as sp_stats
 
@@ -269,6 +271,9 @@ def plot_bargrp(
         star_y = yl[0] + (yl[1] - yl[0]) * 0.93
         for i_g in range(n_grp):
             if use_star:
+                # plot_bargrp.m:271 stores bar_res.hStar unconditionally, so
+                # MATLAB errors ("Unrecognized ... 'hStar'") when the first
+                # group with use_star has pRef >= 0.05; here no star is drawn.
                 if p_ref[i_g] < 0.01:
                     ax.plot([bar_x[i_g] - 0.12, bar_x[i_g] + 0.12], [star_y, star_y], "h", color=bar_color, markersize=5)
                 elif p_ref[i_g] < 0.05:
@@ -512,6 +517,7 @@ def plot_scatter(
     y_label: str | None = None,
     grp_zscore=0,
     show_ci=0,
+    grp_lim: int = 25,
     ax=None,
 ) -> ScatterResult:
     """Port of plot_scatter.m: scatter plot + Spearman correlation +
@@ -539,7 +545,12 @@ def plot_scatter(
     grp = np.zeros_like(x) if grp is None else np.atleast_1d(np.asarray(grp, dtype=float))
 
     if grp_zscore:
+        # MATLAB: [~, ~, grp_idx] = grp2coloridx(grp, grp_lim) -- more than
+        # grp_lim distinct groups collapse into one group (grp_lim is only
+        # used here in plot_scatter.m)
         zgrpidx, _ = grp2idx(grp)
+        if np.unique(grp[~np.isnan(grp)]).size > grp_lim:
+            zgrpidx = np.ones_like(grp)
         for i_g in range(1, int(np.nanmax(zgrpidx)) + 1) if zgrpidx.size else []:
             m = zgrpidx == i_g
             if grp_zscore == 1:
@@ -655,6 +666,20 @@ class SqScatterResult(ScatterResult):
     p_sr: float = np.nan
 
 
+def _setlim(x):
+    """Port of libutil/setlim.m: [min, max] padded by 7% of the range (1 if
+    the range is 0); [-1, 1] with a warning when every value is NaN."""
+    x = np.asarray(x, dtype=float).ravel()
+    if np.all(np.isnan(x)):
+        warnings.warn("setlim: all values are NaN.")
+        return np.array([-1.0, 1.0])
+    lo, hi = np.nanmin(x), np.nanmax(x)
+    margin = (hi - lo) * 0.07
+    if margin == 0:
+        margin = 1.0
+    return np.array([lo - margin, hi + margin])
+
+
 def plotsqscatter(
     x,
     y,
@@ -674,9 +699,8 @@ def plotsqscatter(
     y = np.atleast_1d(np.asarray(y, dtype=float))
 
     if xl is None:
-        lo = float(np.nanmin([np.nanmin(x), np.nanmin(y)]))
-        hi = float(np.nanmax([np.nanmax(x), np.nanmax(y)]))
-        xl = (lo, hi)
+        ranges = np.concatenate([_setlim(x), _setlim(y)])
+        xl = (float(ranges.min()), float(ranges.max()))
     yl = xl
 
     ax = ax or plt.gca()
