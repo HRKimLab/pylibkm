@@ -83,8 +83,9 @@ no equivalent mechanism and was silently falling back to
 corresponding 1:1 to a real `.m` file goes in that file's natural
 mirrored location (`libkm`-tree files into the package structure below,
 `km_internal\protocol_specific\...` files into pybatchrun's `protocol_specific/...`,
-`km_internal\analysis_general\...` into pybatchrun's `analysis_general/`, e.g.
-`plotm_xsession.py`); anything with no such correspondence goes in pybatchrun's
+`km_internal\analysis_general\...` into pybatchrun's `analysis_general/`; note
+`plotm_xsession.m` moved from there into `libkm\libtimeseries\` (HRK, 2026-12-17), so
+its port is `libtimeseries/plotm_xsession.py` here); anything with no such correspondence goes in pybatchrun's
 `protocol_general/` (e.g. `save_event_info.m`, the MATLAB helper that writes the
 `*_eventinfo.mat` sidecars).
 

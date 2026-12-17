@@ -57,13 +57,13 @@ The remaining "Not ported" files are not important; left here for later.
 
 | Folder | MATLAB files | Full (1:1) | Partial | Not ported | Not ported (unused/legacy) | Demo script |
 |---|---|---|---|---|---|---|
-| [libtimeseries](#2-libtimeseries-123-matlab-files) | 123 | 64 | 27 | 1 | 30 | 1 |
+| [libtimeseries](#2-libtimeseries-124-matlab-files) | 124 | 65 | 27 | 1 | 30 | 1 |
 | [libpopulation](#3-libpopulation-59-matlab-files) | 59 | 19 | 6 | 2 | 30 | 2 |
 | [libbigtable](#4-libbigtable-38-matlab-files) | 38 | 14 | 6 | 0 | 17 | 1 |
 | [libff](#5-libff-4-matlab-files) | 4 | 3 | 0 | 0 | 0 | 1 |
-| **Total** | **224** | **100** | **39** | **3** | **77** | **5** |
+| **Total** | **225** | **101** | **39** | **3** | **77** | **5** |
 
-## 2. libtimeseries (123 MATLAB files)
+## 2. libtimeseries (124 MATLAB files)
 
 | MATLAB function | Python function | Porting | Missing parts / notes | Tested by |
 |---|---|---|---|---|
@@ -147,6 +147,7 @@ The remaining "Not ported" files are not important; left here for later.
 | `plot_timecourse` | `libtimeseries/plot_timecourse.py`: `plot_timecourse` | Partial | plot_timecourse.py; use_this_psth (rate_rsp form, round 11); no stream_2D/hist/lick/estimator etc. (unported options raise NotImplementedError) | `tests/libtimeseries/test_plot_timecourse_options.py`<br>`tests/libtimeseries/test_testdiff_vs_matlab.py`<br>`demo/demo_timecourse_data_analysis.py`<br>`tests/libpopulation/test_population_plots.py`<br>`tests/libutil/test_libutil_drawrefs.py` |
 | `plot_timecourseMD` | `libtimeseries/timecourse.py`: `plot_timecourse_md` | Partial | timecourse.plot_timecourse_md; stream only | `demo/demo_analyse_state_space.py` |
 | `plot_tuningfunc` | -- | Not ported (unused/legacy) | no callers | -- |
+| `plotm_xsession` | `libtimeseries/plotm_xsession.py`: `plotm_xsession` | Full (1:1) | moved into libkm/libtimeseries from km_internal/analysis_general by HRK (2026-12-17). Deviations: pDiffRef holds signrank p-values in the median branch (MATLAB stores signrank's h there), and idx_ref is used for the test as well as the guard (MATLAB always tests against day 1) | `tests/libtimeseries/test_plotm_xsession.py` |
 | `plotraster_array` | -- | Not ported (unused/legacy) | no callers (plot_raster_array.m is the live one) | -- |
 | `print_psths_info` | `libtimeseries/psth_ops.py`: `print_psths_info` | Full (1:1) | psth_ops.py; returns a list of dicts instead of a MATLAB table | none (may run inside a tested caller) |
 | `print_psths_loading_info` | -- | Not ported (unused/legacy) | console-only | -- |
