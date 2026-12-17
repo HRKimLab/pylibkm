@@ -30,7 +30,11 @@ PAGES = [
     ("demo_analyse_state_space", "ss", "libss/demo_analyse_state_space.m",
      "demo/demo_analyse_state_space.py",
      "State-space analysis: Motion Parallax psths, synthetic data, probe recording. "
-     "No MATLAB images were saved for this demo; its numbers are checked in tests/libss/."),
+     "MATLAB figures come from matlab_scripts/run_demo_analyse_state_space*.m (read-only run). "
+     "As written, the .m stops in three places: analyze_state_space(TCN_MP0) indexes traj_cmap "
+     "out of range, the synthetic cell uses Mante2013's nanstd (the script removes it only in its last "
+     "cell), and kmeansinit is not on the path. The runner skips past the first and fixes the path for "
+     "the other two; no .m file was changed. Figures with an a/b suffix are drawn only by MATLAB."),
 ]
 
 
@@ -52,7 +56,7 @@ def gallery(name, prefix, mfile, pyfile, blurb):
             f = HERE / f"{pre}{s}.png"
             cells.append(f'<figure><figcaption>{side}</figcaption>' + (
                 f'<img loading="lazy" src="{f.name}" alt="{side} {html.escape(nm)}">' if f.exists()
-                else '<div class="miss">No figure saved</div>') + '</figure>')
+                else ('<div class="miss">No figure saved</div>' if side == 'MATLAB' else '<div class="miss">The Python port does not draw this figure</div>')) + '</figure>')
         arts.append(f'<article><h3><b>{code}</b> {html.escape(nm)}</h3><div class="pair">{"".join(cells)}</div></article>')
     doc = (f'<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">'
            f'<meta name="viewport" content="width=device-width,initial-scale=1"><title>MATLAB vs Python: {name}</title>'
