@@ -1,0 +1,32 @@
+{
+ "prefix": "ff",
+ "title": "demo_photometry_preprocessing",
+ "rows": [
+  {
+   "var": "rawG",
+   "source": "example_photometry_signal.mat",
+   "matlab": "2000000",
+   "python": "1x2000000",
+   "criterion": "exact",
+   "max_abs_diff": 0.0,
+   "n_diff": 0,
+   "ok": true,
+   "note": ""
+  },
+  {
+   "var": "rawR",
+   "source": "example_photometry_signal.mat",
+   "matlab": "2000000",
+   "python": "1x2000000",
+   "criterion": "exact",
+   "max_abs_diff": 0.0,
+   "n_diff": 0,
+   "ok": true,
+   "note": ""
+  }
+ ],
+ "notes": [],
+ "n_ok": 2,
+ "n": 2,
+ "n_skipped": 0
+}

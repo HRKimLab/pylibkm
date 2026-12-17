@@ -1,0 +1,54 @@
+{
+ "prefix": "bt",
+ "title": "demo_population_analysis_framework",
+ "rows": [
+  {
+   "var": "aPD after LoadPopulationData5Key",
+   "source": "exp_params.dat, beh.dat, fr_norm.dat (10 mice)",
+   "matlab": "752x54",
+   "python": "752x54",
+   "criterion": "exact",
+   "max_abs_diff": 0.0,
+   "n_diff": 0,
+   "ok": true,
+   "note": ""
+  },
+  {
+   "var": "pcd_colname (column names)",
+   "source": "exp_params.dat, beh.dat, fr_norm.dat (10 mice)",
+   "matlab": "54",
+   "python": "54",
+   "criterion": "same list",
+   "max_abs_diff": null,
+   "n_diff": null,
+   "ok": true,
+   "note": ""
+  },
+  {
+   "var": "aPD after dropping all-NaN rows (lines 96-99)",
+   "source": "Python: same step applied here",
+   "matlab": "752x54",
+   "python": "752x54",
+   "criterion": "exact",
+   "max_abs_diff": 0.0,
+   "n_diff": 0,
+   "ok": true,
+   "note": ""
+  },
+  {
+   "var": "aPD after transfer_beh_to_neurons (line 107)",
+   "source": "Python: same step applied here",
+   "matlab": "752x54",
+   "python": "752x54",
+   "criterion": "exact",
+   "max_abs_diff": 0.0,
+   "n_diff": 0,
+   "ok": true,
+   "note": ""
+  }
+ ],
+ "notes": [],
+ "n_ok": 4,
+ "n": 4,
+ "n_skipped": 0
+}

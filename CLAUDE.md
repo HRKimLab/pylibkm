@@ -38,8 +38,10 @@ multi-round effort; check recent git history / conversation context for
 what's next before assuming a given
 `.m` file has no Python equivalent.
 
-**`protocol_specific/`** (top-level, not part of the installable `pylibkm`
-package -- mirrors `Z:\km_lab\km_internal\protocol_specific\`) holds
+**`protocol_specific/`, `protocol_general/` and `analysis_general/` live in the
+sibling repo `Y:\NeuRLab\gitroot\pybatchrun`, not here** (pylibkm holds only the
+library). The paths below are relative to pybatchrun. `protocol_specific/`
+(mirrors `Z:\km_lab\km_internal\protocol_specific\`) holds
 Python ports of real lab analysis *scripts* that consume the `pylibkm`
 library, as opposed to the library itself. Currently:
 `protocol_specific/DARamping/pop_DA_GCaMP_ramping.py` (lines 1-433 of
@@ -80,9 +82,11 @@ no equivalent mechanism and was silently falling back to
 `gP.cs.autumn` values) at all 5 real call sites in this script. **File organization rule**: a new file
 corresponding 1:1 to a real `.m` file goes in that file's natural
 mirrored location (`libkm`-tree files into the package structure below,
-`km_internal\protocol_specific\...` files into `protocol_specific/...`);
-anything with no such correspondence goes in a new `protocol_general/`
-directory instead (not needed yet).
+`km_internal\protocol_specific\...` files into pybatchrun's `protocol_specific/...`,
+`km_internal\analysis_general\...` into pybatchrun's `analysis_general/`, e.g.
+`plotm_xsession.py`); anything with no such correspondence goes in pybatchrun's
+`protocol_general/` (e.g. `save_event_info.m`, the MATLAB helper that writes the
+`*_eventinfo.mat` sidecars).
 
 If you need MATLAB behavior for something not listed below, read the
 corresponding `.m` file in `Z:\km_lab\libkm` rather than guessing -- this

@@ -1,0 +1,177 @@
+{
+ "prefix": "pf",
+ "title": "demo_population_functions",
+ "rows": [
+  {
+   "var": "a",
+   "source": "ref_population_synthetic_input.mat",
+   "matlab": "100",
+   "python": "100",
+   "criterion": "exact",
+   "max_abs_diff": 0.0,
+   "n_diff": 0,
+   "ok": true,
+   "note": ""
+  },
+  {
+   "var": "b",
+   "source": "ref_population_synthetic_input.mat",
+   "matlab": "100",
+   "python": "100",
+   "criterion": "exact",
+   "max_abs_diff": 0.0,
+   "n_diff": 0,
+   "ok": true,
+   "note": ""
+  },
+  {
+   "var": "c",
+   "source": "ref_population_synthetic_input.mat",
+   "matlab": "100",
+   "python": "100",
+   "criterion": "exact",
+   "max_abs_diff": 0.0,
+   "n_diff": 0,
+   "ok": true,
+   "note": ""
+  },
+  {
+   "var": "g",
+   "source": "ref_population_synthetic_input.mat",
+   "matlab": "300",
+   "python": "300",
+   "criterion": "exact",
+   "max_abs_diff": 0.0,
+   "n_diff": 0,
+   "ok": true,
+   "note": ""
+  },
+  {
+   "var": "grp",
+   "source": "ref_population_synthetic_input.mat",
+   "matlab": "100",
+   "python": "100",
+   "criterion": "exact",
+   "max_abs_diff": 0.0,
+   "n_diff": 0,
+   "ok": true,
+   "note": ""
+  },
+  {
+   "var": "grp_my",
+   "source": "ref_population_synthetic_input.mat",
+   "matlab": "40",
+   "python": "40",
+   "criterion": "exact",
+   "max_abs_diff": 0.0,
+   "n_diff": 0,
+   "ok": true,
+   "note": ""
+  },
+  {
+   "var": "grp_xy",
+   "source": "ref_population_synthetic_input.mat",
+   "matlab": "100",
+   "python": "100",
+   "criterion": "exact",
+   "max_abs_diff": 0.0,
+   "n_diff": 0,
+   "ok": true,
+   "note": ""
+  },
+  {
+   "var": "my_data",
+   "source": "ref_population_synthetic_input.mat",
+   "matlab": "40x10",
+   "python": "40x10",
+   "criterion": "exact",
+   "max_abs_diff": 0.0,
+   "n_diff": 0,
+   "ok": true,
+   "note": ""
+  },
+  {
+   "var": "v",
+   "source": "ref_population_synthetic_input.mat",
+   "matlab": "300",
+   "python": "300",
+   "criterion": "exact",
+   "max_abs_diff": 0.0,
+   "n_diff": 0,
+   "ok": true,
+   "note": ""
+  },
+  {
+   "var": "x",
+   "source": "ref_population_synthetic_input.mat",
+   "matlab": "100",
+   "python": "100",
+   "criterion": "exact",
+   "max_abs_diff": 0.0,
+   "n_diff": 0,
+   "ok": true,
+   "note": ""
+  },
+  {
+   "var": "x_rep",
+   "source": "ref_population_synthetic_input.mat",
+   "matlab": "100",
+   "python": "100",
+   "criterion": "exact",
+   "max_abs_diff": 0.0,
+   "n_diff": 0,
+   "ok": true,
+   "note": ""
+  },
+  {
+   "var": "xt",
+   "source": "ref_population_synthetic_input.mat",
+   "matlab": "10",
+   "python": "10",
+   "criterion": "exact",
+   "max_abs_diff": 0.0,
+   "n_diff": 0,
+   "ok": true,
+   "note": ""
+  },
+  {
+   "var": "y",
+   "source": "ref_population_synthetic_input.mat",
+   "matlab": "100",
+   "python": "100",
+   "criterion": "exact",
+   "max_abs_diff": 0.0,
+   "n_diff": 0,
+   "ok": true,
+   "note": ""
+  },
+  {
+   "var": "y_quad",
+   "source": "ref_population_synthetic_input.mat",
+   "matlab": "100",
+   "python": "100",
+   "criterion": "exact",
+   "max_abs_diff": 0.0,
+   "n_diff": 0,
+   "ok": true,
+   "note": ""
+  },
+  {
+   "var": "z",
+   "source": "ref_population_synthetic_input.mat",
+   "matlab": "100",
+   "python": "100",
+   "criterion": "exact",
+   "max_abs_diff": 0.0,
+   "n_diff": 0,
+   "ok": true,
+   "note": ""
+  }
+ ],
+ "notes": [
+  "The MATLAB demo draws unseeded random data; both sides use the same seeded (rng(0)) inputs saved by MATLAB in tests/fixtures/ref_population_synthetic_input.mat, so this check is a formality."
+ ],
+ "n_ok": 15,
+ "n": 15,
+ "n_skipped": 0
+}
