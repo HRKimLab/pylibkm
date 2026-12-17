@@ -73,7 +73,7 @@ The remaining "Not ported" files are not important; left here for later.
 | `asave_psth` | `libtimeseries/psth_io.py`: `save_psth` | Full (1:1) | psth_io.save_psth | `demo/demo_timecourse_data_analysis.py`<br>`tests/libtimeseries/test_psth_io.py` |
 | `cat_tpsths` | `libtimeseries/psth_ops.py`: `cat_tpsths` | Full (1:1) | psth_ops.py; checked on real demo lick/loc psths in both x_by modes; show_xlim GUI table not ported | `tests/libtimeseries/test_psth_ops_round3.py` |
 | `cell2psths` | `libtimeseries/population.py`: `cell2psths` | Full (1:1) | population.py | `tests/libtimeseries/test_population.py` |
-| `cluster_psths` | `libtimeseries/statespace.py`: `cluster_psths` | Partial | libss statespace.py; pca+kmeans only | `libss/demo_analyse_state_space.py`<br>`tests/libss/test_statespace_libss.py` |
+| `cluster_psths` | `libtimeseries/statespace.py`: `cluster_psths` | Partial | libss statespace.py; pca+kmeans only | `demo/demo_analyse_state_space.py`<br>`tests/libss/test_statespace_libss.py` |
 | `color_legend` | `libtimeseries/plot_utils.py`: `color_legend` | Full (1:1) | takes a matplotlib Legend | `tests/libtimeseries/test_round6.py` |
 | `combine_matfile` | `libtimeseries/psth_ops.py`: `combine_psths` | Full (1:1) | psth_ops.combine_psths; analysis_root is an argument (MATLAB uses global gC); fixes MATLAB's undefined fn{iD} in the duplicate-psth warning | `tests/libtimeseries/test_psth_ops_round2.py`<br>`tests/libtimeseries/test_psth_ops_round3.py` |
 | `combine_psth_trials` | `libtimeseries/population.py`: `combine_psth_trials` | Partial | population.py; subset used by real callers | `tests/libtimeseries/test_population.py` |
@@ -98,7 +98,7 @@ The remaining "Not ported" files are not important; left here for later.
 | `eval_psths` | `libtimeseries/psth_ops.py`: `eval_psths` | Partial | psth_ops.py; takes a Python callable instead of a MATLAB code string | `tests/libtimeseries/test_psth_ops_round3.py` |
 | `filter_psth` | `libtimeseries/population.py`: `filter_psth` | Full (1:1) | population.py | `tests/libtimeseries/test_population.py` |
 | `filter_psth_by_cond` | `libtimeseries/psth_ops.py`: `filter_psth_by_cond` | Full (1:1) | psth_ops.py; not compared with MATLAB (needs psths with ginfo) | none (may run inside a tested caller) |
-| `filter_psth_by_n` | `libtimeseries/psth_ops.py`: `filter_psth_by_n` | Full (1:1) | psth_ops.py | `libss/demo_analyse_state_space.py`<br>`tests/libss/test_statespace_libss.py`<br>`tests/libtimeseries/test_psth_ops_round2.py` |
+| `filter_psth_by_n` | `libtimeseries/psth_ops.py`: `filter_psth_by_n` | Full (1:1) | psth_ops.py | `demo/demo_analyse_state_space.py`<br>`tests/libss/test_statespace_libss.py`<br>`tests/libtimeseries/test_psth_ops_round2.py` |
 | `filter_psth_group` | `libtimeseries/psth_ops.py`: `filter_psth_group` | Full (1:1) | psth_ops.py; checked on 299 real demo psths | `tests/libtimeseries/test_psth_ops_round2.py` |
 | `filter_psth_trials` | -- | Not ported (unused/legacy) | no callers | -- |
 | `fit_psth` | `libtimeseries/fit_psth.py`: `fit_psth` | Partial | 'lsqlin_positive' and 'regress' match MATLAB; 'lasso' raises (MATLAB errors there too); `compute_gof` (km_internal libfit) ported alongside; the random sample of inputs shown differs | `tests/libtimeseries/test_round7.py` |
@@ -112,7 +112,7 @@ The remaining "Not ported" files are not important; left here for later.
 | `image_continuous_array` | `libtimeseries/plot_timecourse.py`: `image_continuous_array` | Full (1:1) | plot_timecourse.py | none (may run inside a tested caller) |
 | `load_all_psths` | `libtimeseries/psth_io.py`: `load_all_psths` | Partial | psth_io.py; no repo arg, no dataname_torun/bLoaded outputs | none (may run inside a tested caller) |
 | `load_psth_files` | `libtimeseries/psth_io.py`: `load_psth_files` | Partial | analysis_root required (no global ANALYSIS_ROOT); root and mid joined with a separator; psth count matches MATLAB on demo data | `tests/libtimeseries/test_round8.py` |
-| `load_psth_fpaths` | `libtimeseries/psth_io.py`: `load_psth_fpaths` | Full (1:1) | psth_io.py | `libss/demo_analyse_state_space.py`<br>`tests/libss/test_statespace_libss.py`<br>`tests/libtimeseries/test_psth_io.py` |
+| `load_psth_fpaths` | `libtimeseries/psth_io.py`: `load_psth_fpaths` | Full (1:1) | psth_io.py | `demo/demo_analyse_state_space.py`<br>`tests/libss/test_statespace_libss.py`<br>`tests/libtimeseries/test_psth_io.py` |
 | `mark_group_on_plot` | `libtimeseries/plot_timecourse.py`: `mark_group_on_plot` | Partial | simplified overlay axes | none (may run inside a tested caller) |
 | `modify_psth` | `libtimeseries/psth_ops.py`: `modify_psth` | Partial | psth_ops.py; all ops except cropright (broken in MATLAB: dimension mismatch, no callers) | `tests/libtimeseries/test_psth_ops.py` |
 | `mpsths2rate` | `libtimeseries/psth2rate.py`: `mpsths2rate` | Full (1:1) | psth2rate.py | none (may run inside a tested caller) |
@@ -136,7 +136,7 @@ The remaining "Not ported" files are not important; left here for later.
 | `plot_mpsths_table` | `libtimeseries/population.py`: `plot_mpsths_table` | Full (1:1) | population.py | `tests/libtimeseries/test_population.py` |
 | `plot_mtimecourses` | `libtimeseries/plot_timecourse.py`: `plot_mtimecourses` | Partial | plot_timecourse.py; large_scale + n_per_plot ported; no xdist | `tests/libtimeseries/test_plot_timecourse_options.py`<br>`demo/demo_timecourse_data_analysis.py` |
 | `plot_multiple_psths` | `libtimeseries/population.py`: `plot_multiple_psths` | Full (1:1) | population.py | `tests/libtimeseries/test_population.py` |
-| `plot_neuron_psths` | `libtimeseries/plot_timecourse.py`: `plot_neuron_psths` | Partial | plot_timecourse.py | `libss/demo_analyse_state_space.py`<br>`tests/libss/test_statespace_libss.py` |
+| `plot_neuron_psths` | `libtimeseries/plot_timecourse.py`: `plot_neuron_psths` | Partial | plot_timecourse.py | `demo/demo_analyse_state_space.py`<br>`tests/libss/test_statespace_libss.py` |
 | `plot_psma` | `libtimeseries/plot_timecourse.py`: `plot_psma` | Full (1:1) | plot_timecourse.py | `demo/demo_timecourse_data_analysis.py`<br>`tests/libtimeseries/test_avggrp_test_diff.py` |
 | `plot_psma_backup` | -- | Not ported (unused/legacy) | backup copy | -- |
 | `plot_psth` | -- | Not ported (unused/legacy) | no callers | -- |
@@ -144,7 +144,7 @@ The remaining "Not ported" files are not important; left here for later.
 | `plot_raster_array` | `libtimeseries/plot_timecourse.py`: `plot_raster_array` | Full (1:1) | plot_timecourse.py | `tests/libutil/test_libutil_drawrefs.py` |
 | `plot_session_timecourse` | -- | Not ported (unused/legacy) | only deprecated caller | -- |
 | `plot_timecourse` | `libtimeseries/plot_timecourse.py`: `plot_timecourse` | Partial | plot_timecourse.py; use_this_psth (rate_rsp form, round 11); no stream_2D/hist/lick/estimator etc. (unported options raise NotImplementedError) | `tests/libtimeseries/test_plot_timecourse_options.py`<br>`tests/libtimeseries/test_testdiff_vs_matlab.py`<br>`demo/demo_timecourse_data_analysis.py`<br>`tests/libpopulation/test_population_plots.py`<br>`tests/libutil/test_libutil_drawrefs.py` |
-| `plot_timecourseMD` | `libtimeseries/timecourse.py`: `plot_timecourse_md` | Partial | timecourse.plot_timecourse_md; stream only | `libss/demo_analyse_state_space.py` |
+| `plot_timecourseMD` | `libtimeseries/timecourse.py`: `plot_timecourse_md` | Partial | timecourse.plot_timecourse_md; stream only | `demo/demo_analyse_state_space.py` |
 | `plot_tuningfunc` | -- | Not ported (unused/legacy) | no callers | -- |
 | `plotraster_array` | -- | Not ported (unused/legacy) | no callers (plot_raster_array.m is the live one) | -- |
 | `print_psths_info` | `libtimeseries/psth_ops.py`: `print_psths_info` | Full (1:1) | psth_ops.py; returns a list of dicts instead of a MATLAB table | none (may run inside a tested caller) |

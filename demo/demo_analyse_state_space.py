@@ -30,17 +30,11 @@ Parallax) and Z:\\km_lab\\libkm\\libtimeseries\\probe_recording_sample.mat --
 each cell skips gracefully with a clear message if its own data isn't
 reachable.
 
-Lives in `libss/` (not `demo/`, unlike every other demo/*.py file in this
-project) specifically to mirror where the real file lives in MATLAB --
-`Z:\\km_lab\\libkm\\libss\\demo_analyse_state_space.m` sits inside `libss/`
-itself, not in `Z:\\km_lab\\libkm\\demo\\` alongside the other real demo
-scripts this project's own `demo/` ports. `libss`'s actual library code
-was folded into `libtimeseries/statespace.py`/`plotting.py` rather than
-becoming its own top-level package (see CLAUDE.md) -- this file is the
-one exception, kept at the real file's own real location so the 1:1
-correspondence to the MATLAB source is unambiguous at a glance.
+Lives in `demo/` with the other demo ports. The libss library code itself is in
+`libtimeseries/statespace.py` and `libtimeseries/plotting.py` (there is no
+`libss` Python package).
 
-Run: python libss/demo_analyse_state_space.py
+Run: python demo/demo_analyse_state_space.py
 Produces validation/demo/py_ss_*.png for visual comparison against MATLAB
 (same shared output directory every other demo/*.py file writes to).
 """

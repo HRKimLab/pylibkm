@@ -180,7 +180,7 @@ def test_cluster_psths_matches_matlab_clustering(probe_recording_neuron_psths):
 def test_psth2ss_pop_psths_matches_matlab(probe_recording_neuron_psths):
     """Covers the real script's own final line, corrected to
     psth2ss(pop_psths) instead of psth2ss(avg_psths) -- see
-    main_probe_recording's docstring in libss/demo_analyse_state_space.py."""
+    main_probe_recording's docstring in demo/demo_analyse_state_space.py."""
     _avg_psths, pop_psths = probe_recording_neuron_psths
     ss_rsp, rsp_tcn, names = psth2ss(pop_psths)
     assert ss_rsp.shape == (1201, 10)

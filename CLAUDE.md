@@ -1021,7 +1021,7 @@ design decisions.
   (`append_TN.m`/`inc_update_TNC.m` have no caller anywhere, including
   this demo -- only `test_append_TN.m`, a test file, exercises them).
 
-  **`demo_analyse_state_space.m` is now ported in full** (`libss/demo_analyse_state_space.py`
+  **`demo_analyse_state_space.m` is now ported in full** (`demo/demo_analyse_state_space.py`
   -- see its own "demo/" section entry below for the complete breakdown),
   including its final cell: real single-session multi-unit spike data
   (`libtimeseries/probe_recording_sample.mat`, 10 units, 207 trials)
@@ -1689,9 +1689,14 @@ Run tests with `.venv\Scripts\python.exe -m pytest`.
 ## `demo/` -- worked example + MATLAB-vs-Python visual comparison
 
 All demo figures (`py_*.png` and the MATLAB references `matlab_*.png`) live in
-`validation/demo/`, together with `index.html`, the side-by-side MATLAB-vs-Python
-comparison page (also at https://claude.ai/artifact/LQNs2eSVzVrGPhAwJsDqTE). Use static
-`<img>` tags in such pages: images built in JavaScript do not show in claude.ai artifacts.
+`validation/demo/`. `validation/demo/index.html` links one MATLAB-vs-Python page per
+demo (`demo_timecourse_data_analysis.html`, hand-made, also at
+https://claude.ai/artifact/LQNs2eSVzVrGPhAwJsDqTE; the other three are generated from the
+PNG names by `validation/demo/build_pages.py` -- re-run it after adding figures). The four
+demo scripts are all in `demo/`, including `demo_analyse_state_space.py` (libss's library
+code is in `libtimeseries/statespace.py`/`plotting.py`). Use static `<img>` tags in such
+pages: images built in JavaScript do not show in claude.ai artifacts. The `matlab_ds_*.png`
+files there are pop_DASensor_ramping references, not a demo.
 
 `demo/demo_timecourse_data_analysis.py` ports the `plot_timecourse`-relevant
 cells of `libtimeseries/demo_timecourse_data_analysis.m`'s Part 1
@@ -1789,7 +1794,7 @@ history for the exact snippets), saving each figure with
 `exportgraphics` -- `drawnow; pause(0.3);` first, same blank-frame gotcha
 as the Part-2 population-plotting round above.
 
-`libss/demo_analyse_state_space.py` ports `libss/demo_analyse_state_space.m` **in
+`demo/demo_analyse_state_space.py` ports `libss/demo_analyse_state_space.m` **in
 full**, all 4 cells (see the `libss` Scope entry above for how this file
 was confirmed to be a real caller, not just the module's own demo
 scaffolding):
