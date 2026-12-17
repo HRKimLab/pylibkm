@@ -187,6 +187,19 @@ Dependencies: numpy, scipy, matplotlib, scikit-learn (PCA), pytest.
   not psths; Python returns the recomputed psths (checked against MATLAB compute_avggrp, 1e-15).
   Gotcha found porting DARMP_*_PLOT_SESSION.m: `[pPair pRef] = plot_barpair(...)` binds grp_means/grp_sem,
   not p-values -- keep MATLAB's names but store the means/SEMs.
+- Round 12 (`tests/libpopulation/test_round12.py`, `ref_round12.mat`; for `pybatchrun`'s
+  `protocol_specific/DARampingSU/pop_DARampingSU.py`, validated section by section against a live
+  MATLAB run -- 35/35 deterministic values identical): `regress_perp`, `plotsqscatter_hist`,
+  `plot_scatter`/`plotsqscatter` `cmap`/`show_regress_ci`/`grp_zscore` and per-group marker shapes,
+  `resample_psths` rewritten onto `plot_timecourse(use_this_psth)` with `cmap`, `psth2rate(trial_data=True)`,
+  `plot_timecourse` `grp_xlim`. Bugs found: `brighter.m` is `0.2 + 0.8*v` per step (the port used 50%);
+  `is_sk_member` must not match an empty pattern (MATLAB `regexp(x,'')` is empty, Python `re.search`
+  matches everything -- this inflated a filtered population from 174 to 1114); `filter_psth_group`
+  now filters `psth.event` rows too; `dict_to_psth` keeps a one-group `roc` as a row; parula draws NaN
+  in its lowest colour like `imagesc`; `load_tabular_dataset_info` strips leading whitespace like
+  `textscan`. MATLAB-session gotcha: other copies of `plot_timecourse`, `compute_avggrp`, `plot_psma`,
+  etc. (Adam's folders, `Y:\NeuRLab\protocol_general`) shadow libkm on the MCP path -- add
+  `genpath('Z:\km_lab\libkm')` with `-begin` (excluding deprecated/.git/private) before validating.
 - `grouping.py` -- `grp2coloridx`: assigns 1-based group ids + colormap from a grouping variable
 - `colors.py` -- `get_cmap` (group colors) and `get_parula_cmap` (MATLAB's default
   `imagesc`/`image()` colormap since R2014b -- not a matplotlib built-in, so the exact

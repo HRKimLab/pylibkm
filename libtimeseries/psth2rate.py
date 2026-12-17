@@ -46,16 +46,29 @@ def psth2time(psth: Psth, trigger, win: np.ndarray) -> tuple[np.ndarray, np.ndar
     return trig_out, win_out
 
 
-def psth2rate(psth: Psth, trigger, win: np.ndarray, func=None) -> np.ndarray:
+def psth2rate(psth: Psth, trigger, win: np.ndarray, func=None, trial_data: bool = False, *, grp_idx=None):
     """Port of psth2rate.m: the default (`otherwise`, a callable) branch and
     the string keywords 'peaktime' (x of the max of psth.mean in the window)
-    and 'peak' (that max). 'dy'/'sum' raise NotImplementedError, and so does
-    the bTrialData trial-by-trial output, which isn't ported.
-    Returns mean_rate, shape [n_grp]."""
+    and 'peak' (that max). 'dy'/'sum' raise NotImplementedError.
+    Returns mean_rate, shape [n_grp].
+
+    `trial_data=True` (MATLAB's bTrialData) returns (mean_rate, trial_rate):
+    trial_rate[i] is func (or the max, for 'peak') of psth.rate_rsp row i over
+    that trial's group window; NaN for trials whose group is NaN. MATLAB
+    takes the group of each trial from psth.ginfo.grp_idx (callers set it,
+    e.g. `pop.ginfo.grp_idx = pop.grp`); pass it as `grp_idx` (1-based), or
+    it is read from psth.ginfo['grp_idx']. For 'peaktime' MATLAB leaves
+    trial_rate empty, so it is an empty array here.
+    """
     if isinstance(func, str):
         if func not in ("peaktime", "peak"):
             raise NotImplementedError(f"psth2rate func={func!r} is not ported (only 'peaktime'/'peak' or a callable)")
-        return _psth2rate_peak(psth, trigger, win, func)
+        mean_rate, b_v = _psth2rate_peak(psth, trigger, win, func)
+        if not trial_data:
+            return mean_rate
+        if func == "peaktime":
+            return mean_rate, np.array([])
+        return mean_rate, _trial_rate(psth, b_v, np.nanmax, grp_idx)
     if func is None:
         func = lambda x: np.nanmean(x)  # noqa: E731 -- matches MATLAB's @(x) nanmean(x,2) default
 
@@ -63,31 +76,61 @@ def psth2rate(psth: Psth, trigger, win: np.ndarray, func=None) -> np.ndarray:
     _trig, win_expanded = psth2time(psth, trigger, win)
 
     mean_rate = np.full(n_grp, np.nan)
-    x = psth.x
+    x = np.ravel(psth.x)
+    b_v_all = np.zeros((n_grp, x.size), bool)
     for i_g in range(n_grp):
         lo, hi = win_expanded[i_g]
-        if np.isnan(lo) or np.isnan(hi):
+        if np.isnan(lo) and np.isnan(hi):
             continue
         b_v = (x >= lo) & (x < hi)
         b_vn = psth.numel[i_g, :] > (psth.n_grp[i_g] / 3)
         b_v = b_v & b_vn
+        b_v_all[i_g] = b_v
         if not np.any(b_v):
             continue
         mean_rate[i_g] = func(psth.mean[i_g, b_v])
-    return mean_rate
+    if not trial_data:
+        return mean_rate
+    return mean_rate, _trial_rate(psth, b_v_all, func, grp_idx)
 
 
-def _psth2rate_peak(psth: Psth, trigger, win, kind: str) -> np.ndarray:
+def _trial_rate(psth, b_v, func, grp_idx):
+    rr = getattr(psth, "rate_rsp", None)
+    if rr is None or np.size(rr) == 0:
+        return np.array([])
+    if grp_idx is None:
+        gi = getattr(psth, "ginfo", None)
+        grp_idx = gi.get("grp_idx") if isinstance(gi, dict) else getattr(gi, "grp_idx", None)
+        if grp_idx is None:
+            raise ValueError("psth2rate(trial_data=True) needs grp_idx (MATLAB's psth.ginfo.grp_idx)")
+    rr = np.array(np.atleast_2d(rr), dtype=float)
+    grp_idx = np.asarray(grp_idx, dtype=float).ravel()
+    out = np.full(rr.shape[0], np.nan)
+    for i_t in range(rr.shape[0]):
+        if np.isnan(grp_idx[i_t]):
+            continue
+        row = rr[i_t].copy()
+        row[~b_v[int(grp_idx[i_t]) - 1]] = np.nan
+        with np.errstate(all="ignore"), warnings.catch_warnings():
+            warnings.simplefilter("ignore", RuntimeWarning)
+            out[i_t] = func(row)
+    return out
+
+
+def _psth2rate_peak(psth: Psth, trigger, win, kind: str):
     """psth2rate.m 'peaktime'/'peak' cases: NaN outside the valid window
     (same window + numel > n_grp/3 rule as the default branch), then nanmax
-    per group. An all-NaN group gives NaN for both."""
+    per group. An all-NaN group gives NaN for both. Also returns the valid
+    mask [n_grp, n_x]."""
     _trig, win_expanded = psth2time(psth, trigger, win)
     x = np.ravel(psth.x)
     tmp = np.array(psth.mean, dtype=float)
+    b_v_all = np.zeros(tmp.shape, bool)
     for i_g in range(tmp.shape[0]):
         lo, hi = win_expanded[i_g]
-        b_v = np.zeros(x.shape, bool) if (np.isnan(lo) or np.isnan(hi)) else (x >= lo) & (x < hi)
+        b_v = np.zeros(x.shape, bool) if (np.isnan(lo) and np.isnan(hi)) else (x >= lo) & (x < hi)
         b_v &= psth.numel[i_g, :] > (psth.n_grp[i_g] / 3)
+        b_v_all[i_g] = b_v
         tmp[i_g, ~b_v] = np.nan
     out = np.full(tmp.shape[0], np.nan)
     for i_g, row in enumerate(tmp):
@@ -95,7 +138,7 @@ def _psth2rate_peak(psth: Psth, trigger, win, kind: str) -> np.ndarray:
             continue
         i_m = int(np.nanargmax(row))  # first max, like MATLAB max
         out[i_g] = x[i_m] if kind == "peaktime" else row[i_m]
-    return out
+    return out, b_v_all
 
 
 def mpsths2rate(cpsth: dict, trigger, win, func=None) -> np.ndarray:

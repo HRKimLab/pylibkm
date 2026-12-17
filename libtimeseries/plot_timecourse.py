@@ -629,7 +629,7 @@ def _sort_trial_order(grp, trigger):
 _UNPORTED_PLOT_TIMECOURSE_OPTIONS = (
     "bPlotRawCh", "estimator", "psth_type", "hist_bin", "errbar_crit", "psth_legend",
     "show_legend", "adj_xl", "parent_panel", "split_v", "lick", "legend_gnum",
-    "base_rsp", "raster_size", "convert", "set_lim", "grp_xlim", "show_colorbar", "event_ts",
+    "base_rsp", "raster_size", "convert", "set_lim", "show_colorbar", "event_ts",
     "b_valid", "test_timediff",
 )
 
@@ -690,9 +690,13 @@ def plot_timecourse(
     roc_base_grpid=None,
     FDR=None,
     use_this_psth=None,
+    grp_xlim=None,
     **unported,
 ):
     """Port of libtimeseries/plot_timecourse.m (non-MD single-channel raster+PSTH).
+
+    `grp_xlim` ([n_grp, 2]) is passed to plot_psma, which clips each
+    group's PSTH trace to its own x window (plot_timecourse.m:225).
 
     `use_this_psth` (plot_timecourse.m:146-171, 292-311): plot an already
     computed trial structure -- an object with `x`, `rate_rsp` [trial, time]
@@ -840,7 +844,7 @@ def plot_timecourse(
 
         plot_psma(
             psth, eb_type=errbar_type, cmap=cmap, ax=ax_psth, event=event, event_header=event_header,
-            trigger=trigger, mark_diff=mark_diff,
+            trigger=trigger, mark_diff=mark_diff, grp_xlim=grp_xlim,
         )
 
         if event is not None and event_header is not None:

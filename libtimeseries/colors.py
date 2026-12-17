@@ -18,6 +18,9 @@ def get_parula_cmap():
 
         lut = np.loadtxt(_PARULA_LUT_PATH, delimiter=",")
         _parula_cmap = ListedColormap(lut, name="parula")
+        # MATLAB imagesc draws NaN with the lowest color of the colormap;
+        # matplotlib's default is transparent (white)
+        _parula_cmap.set_bad(lut[0])
     return _parula_cmap
 
 

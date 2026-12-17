@@ -114,9 +114,14 @@ def is_sk_member(unitnames: list[str], sk_filter: str | list[str]) -> np.ndarray
     unitname matches a regex filter. sk_filter may be a single pattern
     (searched against every name) or a list of patterns (a name matches
     if any pattern matches it)."""
+    # MATLAB: ~isempty(regexp(x, '')) is false -- an empty pattern matches
+    # nothing (Python's re.search('', x) would match everything)
+    def hit(pat, name):
+        return bool(pat) and re.search(pat, name) is not None
+
     if isinstance(sk_filter, str):
-        return np.array([bool(re.search(sk_filter, name)) for name in unitnames], dtype=bool)
-    return np.array([any(re.search(pat, name) for pat in sk_filter) for name in unitnames], dtype=bool)
+        return np.array([hit(sk_filter, name) for name in unitnames], dtype=bool)
+    return np.array([any(hit(pat, name) for pat in sk_filter) for name in unitnames], dtype=bool)
 
 
 def _is_numeric_array_like(x) -> bool:

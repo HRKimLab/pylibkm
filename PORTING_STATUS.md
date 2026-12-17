@@ -152,7 +152,7 @@ The remaining "Not ported" files are not important; left here for later.
 | `psth2pd` | -- | Not ported (unused/legacy) | no callers | -- |
 | `psth2pdcol` | -- | Not ported (unused/legacy) | no callers | -- |
 | `psth2pdidx` | -- | Not ported (unused/legacy) | only used by dead psth2pdcol | -- |
-| `psth2rate` | `libtimeseries/psth2rate.py`: `psth2rate` | Partial | psth2rate.py; numeric windows + 'peaktime'/'peak' (round 11); no dy/sum modes, no trial_rate output | `tests/libtimeseries/test_round11.py` |
+| `psth2rate` | `libtimeseries/psth2rate.py`: `psth2rate` | Partial | psth2rate.py; numeric windows + 'peaktime'/'peak' (round 11); trial_rate output via `trial_data=True` (round 12); no dy/sum modes | `tests/libtimeseries/test_round11.py`<br>`tests/libpopulation/test_round12.py` |
 | `psth2time` | `libtimeseries/psth2rate.py`: `psth2time` | Partial | psth2rate.py; no cell-array trigger | none (may run inside a tested caller) |
 | `psth2tuningfunc` | `libtimeseries/psth2rate.py`: `psth2tuningfunc` | Full (1:1) | also returns the per-trial rates and remapped grp (MATLAB declares them but never sets them); `remap_array` ported to `libutil/remap_array.py` | `tests/libtimeseries/test_round5.py` |
 | `psths2array` | `libtimeseries/psth2rate.py`: `psths2array` | Partial | debug imagesc panels not drawn; MATLAB's broken length-mismatch error message becomes a ValueError | `tests/libtimeseries/test_round5.py` |
@@ -164,7 +164,7 @@ The remaining "Not ported" files are not important; left here for later.
 | `realign_psth` | `libtimeseries/psth_ops.py`: `realign_psth` | Full (1:1) | psth_ops.py (keeps MATLAB's -2-bin trigger offset from array2array_fixwin) | `tests/libtimeseries/test_psth_ops.py` |
 | `refine_psth` | `libtimeseries/psth_ops.py`: `refine_psth` | Full (1:1) | psth_ops.py (refine_time is a no-op in MATLAB too) | `tests/libtimeseries/test_psth_ops.py` |
 | `remove_empty` | `libtimeseries/population.py`: `remove_empty` | Full (1:1) | population.py | `tests/libtimeseries/test_population.py` |
-| `resample_psths` | `libtimeseries/population.py`: `resample_psths` | Partial | resampling/zscore checked on a deterministic case; plots only mean+/-SEM (MATLAB uses plot_timecourse use_this_psth); numpy RNG | `tests/libtimeseries/test_round8.py` |
+| `resample_psths` | `libtimeseries/population.py`: `resample_psths` | Partial | raster + psth through plot_timecourse(use_this_psth) like MATLAB (round 12), `cmap` stands in for gP.cmap; numpy RNG (pop_DARampingSU ramping r: 0.458+/-0.030 vs MATLAB 0.460+/-0.034 over 20 seeds) | `tests/libtimeseries/test_round8.py`<br>`tests/libpopulation/test_round12.py` |
 | `sample_trials_psth` | `libtimeseries/psth_ops.py`: `sample_trials_psth` | Full (1:1) | psth_ops.py (numpy RNG, so draws differ from MATLAB's randsample) | `tests/libtimeseries/test_psth_ops.py` |
 | `save_psth` | -- | Not ported (unused/legacy) | superseded by asave_psth | -- |
 | `select_representative_psths` | `libtimeseries/population.py`: `select_representative_psths` | Full (1:1) | population.py | none (may run inside a tested caller) |
@@ -217,7 +217,7 @@ The remaining "Not ported" files are not important; left here for later.
 | `gname2legend` | -- | Not ported (unused/legacy) |  | -- |
 | `grp2coloridx` | `libtimeseries/grouping.py`: `grp2coloridx` | Full (1:1) | libtimeseries/grouping.py | none (may run inside a tested caller) |
 | `grp2cols` | `libpopulation/grouping.py`: `grp2cols` | Full (1:1) | matches MATLAB | `tests/libpopulation/test_round9.py` |
-| `is_sk_member` | `libpopulation/grouping.py`: `is_sk_member` | Full (1:1) | grouping.py | `tests/libpopulation/test_population_plots.py` |
+| `is_sk_member` | `libpopulation/grouping.py`: `is_sk_member` | Full (1:1) | grouping.py; an empty pattern matches nothing, like MATLAB regexp (round 12) | `tests/libpopulation/test_population_plots.py` |
 | `is_uk_member` | `libpopulation/grouping.py`: `is_uk_member` | Full (1:1) | grouping.py | `tests/libpopulation/test_population_plots.py` |
 | `labelcells` | -- | Not ported (unused/legacy) |  | -- |
 | `merge_cols` | -- | Not ported (unused/legacy) |  | -- |
@@ -236,7 +236,7 @@ The remaining "Not ported" files are not important; left here for later.
 | `plot_mxmygrp_tr` | `libtimeseries/plotting.py`: `plot_mxmygrp_tr` | Full (1:1) | libtimeseries/plotting.py | none (may run inside a tested caller) |
 | `plot_outcome_grp` | -- | Not ported (unused/legacy) |  | -- |
 | `plot_psychometric` | -- | Not ported (unused/legacy) |  | -- |
-| `plot_scatter` | `libpopulation/plotting.py`: `plot_scatter` | Partial | nonparametric only; no inputname labels; `grp_lim` (round 11) | `demo/demo_population_analysis_framework.py`<br>`demo/demo_population_functions.py`<br>`tests/libpopulation/test_population_plots.py` |
+| `plot_scatter` | `libpopulation/plotting.py`: `plot_scatter` | Partial | nonparametric only; no inputname labels; `grp_lim` (round 11); `show_regress_ci`, `cmap` (gP.cmap), per-group marker shapes for 3<nGrp<12 (round 12) | `demo/demo_population_analysis_framework.py`<br>`demo/demo_population_functions.py`<br>`tests/libpopulation/test_population_plots.py` |
 | `plot_xmyerr` | `libpopulation/xy_plots.py`: `plot_xmyerr` | Full (1:1) | xy_plots.py | `demo/demo_population_functions.py`<br>`tests/libpopulation/test_population_plots.py` |
 | `plot_xmygrp` | `libpopulation/xy_plots.py`: `plot_xmygrp` | Full (1:1) | xy_plots.py | `demo/demo_population_functions.py` |
 | `plot_xyerr` | `libpopulation/xy_plots.py`: `plot_xyerr` | Full (1:1) | xy_plots.py | `demo/demo_population_functions.py`<br>`tests/libpopulation/test_population_plots.py` |
@@ -246,7 +246,7 @@ The remaining "Not ported" files are not important; left here for later.
 | `plotm_xygrp` | -- | Not ported (unused/legacy) |  | -- |
 | `plotmatrix_ext` | -- | Not ported (unused/legacy) |  | -- |
 | `plotsqscatter` | `libpopulation/plotting.py`: `plotsqscatter` | Partial | nonparametric only; default range via setlim.m (7% margin, [-1 1] if all NaN; round 11) | `demo/demo_population_analysis_framework.py`<br>`demo/demo_population_functions.py`<br>`tests/libpopulation/test_population_plots.py` |
-| `plotsqscatter_hist` | -- | Not ported (unused/legacy) |  | -- |
+| `plotsqscatter_hist` | `libpopulation/plotting.py`: `plotsqscatter_hist` | Full (1:1) | slope/intercept match MATLAB to 1e-5 (MATLAB fits iteratively); bootstrap CIs use numpy RNG | `tests/libpopulation/test_round12.py` |
 | `plotsqscatter_old` | -- | Not ported (unused/legacy) |  | -- |
 | `polar09` | -- | Not ported (unused/legacy) |  | -- |
 | `show_values` | -- | Not ported (unused/legacy) |  | -- |

@@ -517,8 +517,9 @@ def _brighter3(cmap):
     uses for individual-psth line color -- lighten toward white."""
     cmap = np.asarray(cmap, dtype=float)
     out = cmap.copy()
+    # brighter.m: v = 0.2 + 0.8*v per step
     for _ in range(3):
-        out = out + (1.0 - out) * 0.5
+        out = 0.2 + out * 0.8
     return out
 
 
@@ -547,8 +548,8 @@ def select_representative_psths(psths: dict, per_subject: int) -> tuple[dict, in
 
 # plot_mpsths.m options with no Python equivalent (raise if passed).
 _UNPORTED_PLOT_MPSTHS_OPTIONS = (
-    "y_sigmark", "pct_basediff", "line_color", "smooth_win", "h_psth", "avg_grp",
-    "sort_by_grp", "norm_method", "psth_sort_format", "legend_gnum", "auto_filter_x",
+    "y_sigmark", "pct_basediff", "h_psth", "avg_grp",
+    "sort_by_grp", "legend_gnum", "auto_filter_x",
     "color_event_by_grp", "check_event_timing", "use_subgrp_psths", "grp_order_only",
 )
 
@@ -585,9 +586,25 @@ def plot_mpsths(
     mark_diff: bool = False,
     individual_events: bool | None = None,
     tag_grp: bool = False,
+    line_color=None,
+    smooth_win: int | None = None,
+    norm_method: str = "none",
+    psth_sort_format: str | None = None,
+    adjust_clim=None,
     **unported,
 ):
     """Port of libtimeseries/plot_mpsths.m.
+
+    `norm_method` ('none', 'max' (97th percentile), 'zscore',
+    'zscore_eachgrp', 'roc' (uses each psth's saved `roc`)) normalizes each
+    psth's mean before averaging (plot_mpsths.m:196-211). `smooth_win`
+    re-smooths the stacked means with a `smooth_win`-sample boxcar
+    (MATLAB conv2 'same'). `line_color` ([n_grp, 3]) overrides the group
+    colors; with fewer colors than groups MATLAB warns and uses get_cmap.
+    `psth_sort_format` defaults to 'no_sort' for plot_type 'image' and
+    'unitkey5' otherwise, like MATLAB. `adjust_clim` is accepted and
+    ignored: plot_mpsths.m has no such option and MATLAB's process_varargin
+    drops it (callers such as pop_DARampingSU.m pass it anyway).
 
     `individual_events` (plot_mpsths.m:82-87): draw event markers on each
     individual psth; defaults to `individual_psths`, and True without
@@ -635,9 +652,15 @@ def plot_mpsths(
 
     n_tot_psths = len(cpsth)
 
+    if psth_sort_format is None:
+        psth_sort_format = "no_sort" if plot_type == "image" else "unitkey5"
+    if norm_method not in ("none", "max", "zscore_eachgrp", "zscore", "roc"):
+        raise ValueError(f"Unknown norm_method: {norm_method}")
+
     if homogenize:
         psths, x, n_grp, _flist, _b_valid = homogenize_psths(
-            cpsth, x=x, n_grp=n_grp, adjust_x_anyway=adjust_x_anyway, check_ginfo=check_ginfo, valid_x_crit=valid_x_crit
+            cpsth, x=x, n_grp=n_grp, adjust_x_anyway=adjust_x_anyway, check_ginfo=check_ginfo,
+            valid_x_crit=valid_x_crit, psth_sort_format=psth_sort_format,
         )
     else:
         psths = cpsth
@@ -654,14 +677,19 @@ def plot_mpsths(
     if per_subject is not None:
         psths, n_subject = select_representative_psths(psths, per_subject)
 
-    names, psth_list = sort_psth_structs(psths)
+    names, psth_list = sort_psth_structs(psths, psth_sort_format)
     n_psth = len(names)
     if n_subject is None:
         ax.set_title(f"n={n_psth}/nHo={n_homogenized}/nTot={n_tot_psths} (nG={n_grp})")
     else:
         ax.set_title(f"n={n_psth}/nHo={n_homogenized}/nTot={n_tot_psths} (nS={n_subject},nG={n_grp})")
 
-    line_color = resolve_cmap(n_grp, cmap)
+    if line_color is None or np.atleast_2d(line_color).shape[0] < n_grp:
+        if line_color is not None:
+            warnings.warn(f"# of color ({np.atleast_2d(line_color).shape[0]}) < # of groups ({n_grp}). use get_cmap")
+        line_color = resolve_cmap(n_grp, cmap)
+    else:
+        line_color = np.atleast_2d(np.asarray(line_color, dtype=float))
 
     if individual_events is None:
         individual_events = individual_psths
@@ -687,8 +715,25 @@ def plot_mpsths(
     comb_grp = np.full(n_psth * n_grp, np.nan)
     for i, p in enumerate(psth_list):
         row = slice(i * n_grp, (i + 1) * n_grp)
-        comb_means[row, :] = p.mean
+        tmp_mean = np.asarray(p.mean, dtype=float)
+        if norm_method == "none":
+            comb_means[row, :] = tmp_mean
+        elif norm_method == "max":
+            comb_means[row, :] = tmp_mean / np.percentile(tmp_mean[~np.isnan(tmp_mean)], 97, method="hazen")
+        elif norm_method == "zscore_eachgrp":
+            warnings.warn("zscore_eachgrp has not used yet. it needs confirmation.")
+            comb_means[row, :] = (tmp_mean - np.nanmean(tmp_mean, axis=1, keepdims=True)) / np.nanstd(
+                tmp_mean, axis=1, ddof=1, keepdims=True)
+        elif norm_method == "zscore":
+            comb_means[row, :] = (tmp_mean - np.nanmean(tmp_mean)) / np.nanstd(tmp_mean, ddof=1)
+        else:  # 'roc'
+            comb_means[row, :] = p.roc
         comb_grp[row] = p.gname
+
+    if smooth_win:
+        # MATLAB conv2(comb_means, ones(1, w)/w, 'same'): NaNs propagate
+        k = np.ones(int(smooth_win)) / smooth_win
+        comb_means = np.vstack([_conv_same(r, k) for r in comb_means])
 
     if base_lim is not None and not any(np.isnan(base_lim)):
         lo, hi = base_lim
@@ -749,6 +794,13 @@ def plot_mpsths(
         ax.set_xlabel("Time (s)")
 
     return avg_psth, psths
+
+
+def _conv_same(v, k):
+    """MATLAB conv(v, k, 'same') for 1D v (central part, size of v)."""
+    full = np.convolve(v, k)
+    start = k.size // 2  # 1-based ceil((nk-1)/2)+1
+    return full[start:start + v.size]
 
 
 # --- plot_mpsth_xneuron.m -------------------------------------------------
@@ -921,19 +973,32 @@ def plot_mpsth_xneuron_trials(cpsth: dict, *, errbar_type: str = "none", xl=None
 
 
 def resample_psths(cpsth: dict, n_grps, *, grp_xlim=None, shuffled_pick: bool = False, estimator: str = "zscore",
-                   ax=None, rng=None, plot: bool = True):
+                   ax=None, rng=None, plot: bool = True, event_header=None, base_sub_win=None,
+                   test_diff: bool = False, split_v=(0.7, 0.3), debug: bool = False, func=None,
+                   cmap=None):
     """Port of resample_psths.m: build a pseudo-population by resampling
     trials from each psth's `rate_rsp` (sample_trials_psth, `n_grps` trials
     per group), summing across psths (all-NaN stays NaN) and z-scoring
     (estimator 'zscore', MATLAB nanstd = ddof 1) or not ('sum').
 
-    Returns (ax, pop_psth, c_missing). pop_psth is compute_avggrp on the
-    resampled trials, plus `event` from get_mpsths_events. MATLAB plots via
-    plot_timecourse's use_this_psth (raster + psth); here only the mean+/-SEM
-    psth is drawn (plot_psma). Draws come from numpy's RNG, not MATLAB's.
+    Returns (ax, pop_psth, c_missing). As in MATLAB, the resampled trials
+    go through plot_timecourse(use_this_psth=...) with adjust_clim 0.5,
+    valid_x_crit 0.98, `grp_xlim`, `base_sub_win` and `test_diff`, which
+    draws the raster and the mean+/-SEM psth and returns pop_psth; then the
+    median event times (get_mpsths_events) are drawn on the psth for
+    `event_header` and stored in pop_psth.event, and ginfo is copied from
+    the first valid psth. Draws come from numpy's RNG, not MATLAB's.
+
+    `ax`: None (new figure), a (raster, psth) axes pair, or one Axes whose
+    box is split vertically by `split_v` (MATLAB's parent_panel). `ax`
+    returned is (ax_raster, ax_psth), or None with plot=False.
+    `debug` shows each psth's resampled trials (MATLAB's debug figure,
+    one image per psth on a single figure). `func` is accepted and unused,
+    like MATLAB (resample_psths.m sets it to @nansum and never reads it).
     """
-    from .avggrp import compute_avggrp
-    from .plot_timecourse import plot_psma
+    from types import SimpleNamespace
+
+    from .plot_timecourse import plot_timecourse
     from .psth_ops import sample_trials_psth
 
     rng = np.random.default_rng(rng)
@@ -955,6 +1020,14 @@ def resample_psths(cpsth: dict, n_grps, *, grp_xlim=None, shuffled_pick: bool = 
     for n in names:
         _x, r, g = sample_trials_psth(cpsth[n], n_grps, xl, shuffled_pick, rng=rng)
         rsps.append(np.asarray(r, dtype=float))
+        if debug:
+            import matplotlib.pyplot as plt
+
+            plt.figure()
+            plt.imshow(np.asarray(r, dtype=float), aspect="auto",
+                       extent=(float(np.min(_x)), float(np.max(_x)), len(r), 0))
+            plt.axvline(0, color="k")
+            plt.title(f"Resampled from {n}")
         grp = np.asarray(g, dtype=float)
         if np.all(np.isnan(grp)):
             print(f"{n} rate_rsp is empty")
@@ -971,21 +1044,64 @@ def resample_psths(cpsth: dict, n_grps, *, grp_xlim=None, shuffled_pick: bool = 
     else:
         raise ValueError(f"Unknown estimator: {estimator}")
 
-    with contextlib.redirect_stdout(io.StringIO()):
-        pop = compute_avggrp(x, rate, grp)
-    pop.rate_rsp = rate
-    pop.event = get_mpsths_events(cpsth)
+    all_psth = SimpleNamespace(x=x, rate_rsp=rate, grp=grp)
     first = next((cpsth[n] for n in names if n not in c_missing), None)
-    if first is not None and getattr(first, "ginfo", None) is not None:
-        pop.ginfo = first.ginfo
+    event = get_mpsths_events(cpsth)
+
     if plot:
         import matplotlib.pyplot as plt
 
-        ax = ax or plt.figure().gca()
-        plot_psma(pop, ax=ax)
-        ax.set_title(f"Resample from {n_valid}/{len(names)} psths", fontsize=8)
-        ax.set_ylabel(estimator)
+        if ax is None:
+            _, ax = plt.subplots(2, 1, gridspec_kw={"height_ratios": list(split_v)})
+        elif not isinstance(ax, (tuple, list, np.ndarray)):
+            ax = _split_axes_v(ax, split_v)
+        ax_raster, ax_psth = ax
+        plot_type = "both"
+    else:
+        ax_raster = ax_psth = None
+        plot_type = "none"
+
+    with contextlib.redirect_stdout(io.StringIO()):
+        res = plot_timecourse(
+            "stream", np.arange(1, 101), 10 * np.ones(grp.size), 0, 10, grp, use_this_psth=all_psth,
+            test_diff=test_diff, grp_xlim=grp_xlim, adjust_clim=0.5, valid_x_crit=0.98,
+            base_sub_win=base_sub_win, ax_raster=ax_raster, ax_psth=ax_psth, plot_type=plot_type,
+            # cmap: the explicit stand-in for MATLAB's global gP.cmap (see resolve_cmap)
+            cmap=None if cmap is None else resolve_cmap(int(np.unique(grp[~np.isnan(grp)]).size), cmap),
+        )
+    pop = res.psth
+
+    if plot:
+        ax_raster.set_title(f"{ax_raster.get_title()}\nResample from {n_valid}/{len(names)} psths".lstrip("\n"),
+                            fontsize=8)
+        ax_psth.set_ylabel(estimator)
+        if event_header and event:
+            cols = [event_header] if isinstance(event_header, str) else list(event_header)
+            cols = [c for c in cols if c in event]
+            if cols:
+                ev = np.column_stack([np.asarray(event[c], dtype=float) * 1000.0 for c in cols])
+                plot_events_on_psth(ax_psth, ev, np.zeros(ev.shape[0]), np.arange(1, ev.shape[0] + 1), cols)
+        ax = (ax_raster, ax_psth)
+    else:
+        ax = None
+
+    pop.event = event
+    if first is not None and getattr(first, "ginfo", None) is not None:
+        pop.ginfo = first.ginfo
     return ax, pop, c_missing
+
+
+def _split_axes_v(ax, split_v=(0.7, 0.3)):
+    """Replace `ax` by two stacked axes in its box (top: split_v[0] of the
+    height), the stand-in for plot_timecourse.m's generate_axis on a
+    parent panel. Returns (top, bottom)."""
+    fig = ax.figure
+    x0, y0, w, h = ax.get_position().bounds
+    ax.remove()
+    h_top = h * split_v[0]
+    top = fig.add_axes((x0, y0 + h - h_top, w, h_top))
+    bottom = fig.add_axes((x0, y0, w, h - h_top), sharex=top)
+    return top, bottom
 
 
 # --- remove_empty.m / cell2psths.m / combine_psth_trials.m ---------------

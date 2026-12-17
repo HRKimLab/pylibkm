@@ -73,13 +73,21 @@ def load_tabular_dataset_info(
     if not lines:
         return []
 
-    header = lines[0].split(delim)
+    # MATLAB textscan('%s', 'Delimiter', delim) skips leading whitespace
+    # (' ' and '\b', minus the delimiter) in each field and keeps trailing
+    # whitespace, so a cell holding only a space reads as ''.
+    ws = "".join(c for c in " \b" if c != delim)
+
+    def _split(line):
+        return [f.lstrip(ws) for f in line.split(delim)]
+
+    header = _split(lines[0])
     n_col = len(header)
     data_lines = lines[1 + num_header :]
 
     grid = [header]
     for line in data_lines:
-        row = line.split(delim)
+        row = _split(line)
         if len(row) < n_col:
             row = row + [""] * (n_col - len(row))
         else:

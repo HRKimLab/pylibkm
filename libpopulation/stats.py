@@ -350,6 +350,46 @@ def orthogonal_regress(x, y):
     return float(slope), float(intercept)
 
 
+
+def regress_perp(x, y, alpha: float = 0.05, n_boot: int = 1000, rng=None):
+    """Port of regress_perp.m (km_export/regress_type2, option 1 = free
+    intercept): orthogonal regression slope/intercept (orthogonal_regress)
+    plus bootstrap (1000 resamples) confidence intervals and Pearson r/p,
+    like MATLAB's [b, a, bint, aint, r, p].
+
+    MATLAB takes the round(alpha/2*n)-th and round((1-alpha/2)*n)-th sorted
+    bootstrap values (1-based) and truncates the sorted samples at the first
+    NaN; done the same way here. Bootstrap draws come from numpy (`rng`),
+    not MATLAB's bootstrp, so CIs differ slightly between the two.
+    """
+    x = np.asarray(x, dtype=float).ravel()
+    y = np.asarray(y, dtype=float).ravel()
+    b, a = orthogonal_regress(x, y)
+    if np.isnan(b) or np.isnan(a):
+        raise ValueError("The program failed to extact slope and intercept from the data set via least square")
+    rng = np.random.default_rng(rng)
+    n = x.size
+    idx = rng.integers(0, n, size=(n_boot, n))
+    boot = np.array([orthogonal_regress(x[i], y[i]) for i in idx])
+
+    def _ci(v):
+        v = np.sort(v)  # NaNs sort last, like MATLAB sort
+        nan_at = np.flatnonzero(np.isnan(v))
+        if nan_at.size:
+            v = v[: nan_at[0] + 1]
+        k = v.size
+        lo = int(_round_half_away(alpha / 2 * k)) - 1
+        hi = int(_round_half_away((1 - alpha / 2) * k)) - 1
+        return np.array([v[lo], v[hi]])
+
+    bint, aint = _ci(boot[:, 0]), _ci(boot[:, 1])
+    r, p = sp_stats.pearsonr(x, y)
+    return b, a, bint, aint, float(r), float(p)
+
+
+def _round_half_away(v):
+    return np.sign(v) * np.floor(np.abs(v) + 0.5)
+
 def friedman_test(x) -> float:
     """Friedman's test (chi-square approximation), for use where
     scipy.stats.friedmanchisquare's hard "at least 3 samples" requirement

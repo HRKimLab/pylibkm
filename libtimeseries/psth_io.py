@@ -131,6 +131,18 @@ def _grpid_or_derive(d: dict) -> np.ndarray:
     return grp2coloridx(np.atleast_1d(d["grp"]).astype(float)).grp_idx
 
 
+def _row_if_squeezed(v, x):
+    """MATLAB's roc is [n_grp, n_time]; loadmat(squeeze_me=True) turns a
+    one-group roc into 1-D, which psth_ops would read as a column. Restore
+    the row."""
+    if v is None:
+        return None
+    v = np.asarray(v)
+    if v.ndim == 1 and v.size == np.size(x) and v.size > 1:
+        return v.reshape(1, -1)
+    return v
+
+
 def dict_to_psth(d: dict) -> Psth:
     """Reverse of psth_to_dict, for the non-MD (single-channel) pipeline."""
     n_color = int(np.atleast_1d(d["gname"]).size)
@@ -153,7 +165,7 @@ def dict_to_psth(d: dict) -> Psth:
         array_rsp=_empty_to_none(d.get("array_rsp")),
         pDiff=_empty_to_none(d.get("pDiff")),
         pBaseDiff=_empty_to_none(d.get("pBaseDiff")),
-        roc=_empty_to_none(d.get("roc")),
+        roc=_row_if_squeezed(_empty_to_none(d.get("roc")), d["x"]),
         p2=_empty_to_none(d.get("p2")),
         win_len=float(d.get("win_len", float("nan"))),
         ginfo=_safe_ginfo(d.get("ginfo")),

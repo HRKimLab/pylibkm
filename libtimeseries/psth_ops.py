@@ -694,6 +694,12 @@ def filter_psth_group(psths, filter_grp_func):
                 setattr(psth, fn, np.empty((0,) if np.ndim(orig) == 1 else (0, 0)))
             else:
                 setattr(psth, fn, _restore_shape(orig, a[np.asarray(b_vt, dtype=bool).reshape(-1), :]))
+    # psth.event (a MATLAB table, one row per group) goes through the same
+    # fieldnames loop in MATLAB, so its rows are filtered too
+    ev = getattr(psth, "event", None)
+    if isinstance(ev, dict):
+        psth.event = {k: (np.asarray(v)[b_vg] if np.ndim(v) >= 1 and np.shape(v)[0] == n_g else v)
+                      for k, v in ev.items()}
     if psth.cmap is not None and np.ndim(psth.cmap) == 2 and psth.cmap.shape[0] == n_g:
         psth.cmap = psth.cmap[b_vg]
     psth.n_color = int(b_vg.sum())

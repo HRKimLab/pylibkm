@@ -14,10 +14,10 @@ import warnings
 import numpy as np
 from scipy import stats as sp_stats
 
-from libtimeseries.colors import get_cmap
+from libtimeseries.colors import get_cmap, resolve_cmap
 
 from .grouping import cols2grp, grp2idx, grpname, grpstats
-from .stats import anova_rm, corr_n, friedman_test, gen_reg_line_data, orthogonal_regress, ttest_paired
+from .stats import anova_rm, corr_n, friedman_test, gen_reg_line_data, orthogonal_regress, regress_perp, ttest_paired
 from .stats import ranksum as _ranksum
 from .stats import signrank as _signrank
 from .stats import test_same_dist
@@ -48,8 +48,9 @@ def _darker(color, factor: int = 1):
 def _brighter(color, factor: int = 1):
     color = np.asarray(color, dtype=float)
     out = color.copy()
+    # brighter.m: v = 0.2 + 0.8*v per step
     for _ in range(factor):
-        out = out + (1.0 - out) * 0.5
+        out = 0.2 + out * 0.8
     return out
 
 
@@ -500,6 +501,7 @@ class ScatterResult:
     intercept: float
     fitdata: np.ndarray
     ax: object = None
+    handles: list = None  # per-group marker artists (MATLAB's 7th output hS)
 
 
 def plot_scatter(
@@ -518,7 +520,10 @@ def plot_scatter(
     grp_zscore=0,
     show_ci=0,
     grp_lim: int = 25,
+    show_regress_ci=0,
+    cmap=None,
     ax=None,
+    rng=None,
 ) -> ScatterResult:
     """Port of plot_scatter.m: scatter plot + Spearman correlation +
     regression line. Not ported: the scalar-column-index convenience,
@@ -534,6 +539,11 @@ def plot_scatter(
     'ymean' mean-centers only y. `grp_zscore==1` additionally forces
     `xl=yl=(-3, 3)` and a square aspect ratio (real MATLAB's `axis
     square`), overriding any explicit xl/yl.
+
+    `show_regress_ci` (type2 regression only): also bootstrap the 95% CI of
+    slope and intercept (regress_perp.m's 1000-sample bootstrap) and print
+    them, like MATLAB; the plot is unchanged. Bootstrap draws come from
+    numpy (`rng`), so the CI differs slightly from MATLAB's run to run.
 
     `show_ci` (0 or a confidence level, `True`/`1` meaning 0.95): adds a
     Fisher-z-transform confidence interval on the Spearman r to the title
@@ -584,14 +594,24 @@ def plot_scatter(
     grpidx, uniq = grp2idx(grp)
     n_grp = uniq.size
 
+    h_s = []
     if show_individual:
         if n_grp <= 1:
-            ax.scatter(x, y, s=(marker_size or 14), color="k")
+            h_s.append(ax.scatter(x, y, s=(marker_size or 14), color="k"))
         else:
-            cmap = get_cmap(n_grp)
+            gcolor = resolve_cmap(n_grp, cmap)
+            # plot_scatter.m: 3 < nGrp < 12 also gets one marker shape per
+            # group ('v*xo+sd^<>p'); gscatter draws them as hollow line markers
+            shapes = "v*xo+sd^<>p" if 3 < n_grp < 12 else None
             for i_g in range(n_grp):
                 m = grpidx == (i_g + 1)
-                ax.scatter(x[m], y[m], s=(marker_size or 20), color=cmap[i_g])
+                if shapes is None:
+                    h_s.append(ax.scatter(x[m], y[m], s=(marker_size or 20), color=gcolor[i_g]))
+                else:
+                    mk = shapes[i_g]
+                    kw = ({"color": gcolor[i_g]} if mk in "*x+" else
+                          {"facecolors": "none", "edgecolors": [gcolor[i_g]]})
+                    h_s.append(ax.scatter(x[m], y[m], s=(marker_size or 20), marker=mk, **kw))
 
     if show_grpmean and n_grp > 1:
         mx = grpstats(x, grp, "mean")
@@ -608,7 +628,12 @@ def plot_scatter(
     if regress_type == "type1":
         slope, intercept = np.polyfit(x[b_valid], y[b_valid], 1)
     elif regress_type == "type2":
-        slope, intercept = orthogonal_regress(x[b_valid], y[b_valid])
+        if show_regress_ci:
+            slope, intercept, sl_ci, itc_ci = regress_perp(x[b_valid], y[b_valid], rng=rng)[:4]
+            print(f"slope: {slope:.2f} [{sl_ci[0]:.2f} {sl_ci[1]:.2f}], "
+                  f"intercept: {intercept:.2f} [{itc_ci[0]:.2f} {itc_ci[1]:.2f}]")
+        else:
+            slope, intercept = orthogonal_regress(x[b_valid], y[b_valid])
     elif regress_type != "none":
         raise ValueError(f"Unknown regress_type: {regress_type!r}")
 
@@ -648,7 +673,11 @@ def plot_scatter(
         for i_g in range(n_grp):
             m = (grpidx == (i_g + 1)) & b_valid
             r_g2, p_g2, n_g2 = corr_n(x[m], y[m])
-            (h,) = ax.plot([], [], "o", color=("k" if n_grp <= 1 else get_cmap(n_grp)[i_g]))
+            if 3 < n_grp < 12:
+                mk = "v*xo+sd^<>p"[i_g]
+                (h,) = ax.plot([], [], mk, color=resolve_cmap(n_grp, cmap)[i_g], markerfacecolor="none")
+            else:
+                (h,) = ax.plot([], [], "o", color=("k" if n_grp <= 1 else resolve_cmap(n_grp, cmap)[i_g]))
             handles.append(h)
             labels.append(f"{uniq[i_g]:g} (N={n_g2}, r={r_g2:.2f}, p={_p2s(p_g2)})")
         ax.legend(handles, labels, fontsize=7, loc="best")
@@ -658,7 +687,7 @@ def plot_scatter(
     if y_label:
         ax.set_ylabel(y_label.replace("_", " "))
 
-    return ScatterResult(r, p, n, slope, intercept, fitdata, ax=ax)
+    return ScatterResult(r, p, n, slope, intercept, fitdata, ax=ax, handles=h_s)
 
 
 @dataclass
@@ -691,7 +720,11 @@ def plotsqscatter(
     regress_type: str = "type2",
     marker_size=None,
     test_type: str = "nonpar",
+    grp_zscore=0,
+    show_regress_ci=0,
+    cmap=None,
     ax=None,
+    rng=None,
 ) -> SqScatterResult:
     """Port of plotsqscatter.m: plot_scatter with equal x/y range and a
     diagonal reference line, plus a paired x-vs-y test."""
@@ -702,11 +735,14 @@ def plotsqscatter(
         ranges = np.concatenate([_setlim(x), _setlim(y)])
         xl = (float(ranges.min()), float(ranges.max()))
     yl = xl
+    if grp_zscore == 1:
+        xl = yl = (-3.0, 3.0)
 
     ax = ax or plt.gca()
     res = plot_scatter(
         x, y, grp, xl=xl, yl=yl, show_individual=show_individual, show_grpmean=show_grpmean,
-        regress_type=regress_type, marker_size=marker_size, ax=ax,
+        regress_type=regress_type, marker_size=marker_size, grp_zscore=grp_zscore,
+        show_regress_ci=show_regress_ci, cmap=cmap, ax=ax, rng=rng,
     )
     ax.set_xlim(xl)
     ax.set_ylim(yl)
@@ -723,7 +759,8 @@ def plotsqscatter(
 
     ax.text(0.02, 1.06, f"x<>y (p={_p2s(p_sr)})", transform=ax.transAxes, fontsize=8)
 
-    return SqScatterResult(res.r, res.p, res.n, res.slope, res.intercept, res.fitdata, ax=ax, p_sr=p_sr)
+    return SqScatterResult(res.r, res.p, res.n, res.slope, res.intercept, res.fitdata, ax=ax, handles=res.handles,
+                           p_sr=p_sr)
 
 
 def plot_histgrp(x, grp, edges=None, x_ref=None, *, estimator=None, ax=None):
@@ -884,3 +921,75 @@ def plot_histsig(x, is_sig=None, edges=None, x_ref=None, bar_color=None, *, ax=N
     ax.set_ylabel("# of cases")
 
     return n_ns_hist + n_sig_hist, center, median_x, p_diff
+
+
+@dataclass
+class SqScatterHistResult:
+    b: float  # slope (regress_perp)
+    a: float  # intercept
+    bint: np.ndarray
+    aint: np.ndarray
+    r: float  # Pearson r (regress_perp's corrcoef)
+    p: float
+    fig: object = None
+
+
+def plotsqscatter_hist(x, y, grp=None, *, xl=None, histbin=None, ref=None, xsig=None, ysig=None,
+                       x_label=None, y_label=None, rng=None) -> SqScatterHistResult:
+    """Port of plotsqscatter_hist.m: a new setfig(2, 2) figure with a text
+    panel (regression line and its bootstrap CIs), the x histogram, the y
+    histogram (plot_histsig when xsig/ysig is given, else plot_histgrp by
+    grp) and plotsqscatter(x, y, grp, xl). Axes get MATLAB's tags as gid:
+    'desc', 'hist', 'hist', 'scatter'.
+
+    Histogram edges are linspace(min(xl), max(xl), 10), or
+    min(xl):histbin:max(xl) when histbin is given. The CIs come from
+    regress_perp's bootstrap (numpy RNG), so they differ slightly from
+    MATLAB's. Not ported: the scalar-column-index / inputname() labeling
+    (pass x_label/y_label).
+    """
+    from libtimeseries.psth_ops import _matlab_colon
+    from libutil.setfig import gna, setfig
+
+    x = np.atleast_1d(np.asarray(x, dtype=float))
+    y = np.atleast_1d(np.asarray(y, dtype=float))
+    if xl is None:
+        raise ValueError("plotsqscatter_hist: xl is required (MATLAB's min(xl) errors on empty xl)")
+    if histbin is None:
+        hist_edges = np.linspace(min(xl), max(xl), 10)
+    else:
+        hist_edges = _matlab_colon(min(xl), histbin, max(xl))
+
+    fig = setfig(2, 2)
+    ax_desc = gna()
+    ax_desc.set_gid("desc")
+    for v, sig, lab in ((x, xsig, x_label), (y, ysig, y_label)):
+        ax = gna()
+        if sig is not None:
+            plot_histsig(v, sig, hist_edges, ref, ax=ax)
+        else:
+            plot_histgrp(v, grp, hist_edges, ref, ax=ax)
+        if lab:
+            ax.set_xlabel(lab)
+        ax.set_gid("hist")
+    ax = gna()
+    plotsqscatter(x, y, grp, xl=xl, ax=ax)
+    if x_label:
+        ax.set_xlabel(x_label)
+    if y_label:
+        ax.set_ylabel(y_label)
+    ax.set_gid("scatter")
+
+    b_v = ~np.isnan(x) & ~np.isnan(y)
+    b, a, bint, aint, r, p = regress_perp(x[b_v], y[b_v], rng=rng)
+    lines = []
+    if x_label:
+        lines.append(f"X: {x_label.replace('_', '-')}")
+    if y_label:
+        lines.append(f"Y: {y_label.replace('_', '-')}")
+    lines += [f"y = {b:f} x + {a:f}", f"CI slope: [{bint[0]:f} {bint[1]:f}]", f"CI itc: [{aint[0]:f} {aint[1]:f}]"]
+    for i, s in enumerate(lines):
+        ax_desc.text(0, 1 - 0.1 * i, s, transform=ax_desc.transAxes, fontsize=8, va="center")
+    ax_desc.axis("off")
+    return SqScatterHistResult(b, a, bint, aint, r, p, fig=fig)
+

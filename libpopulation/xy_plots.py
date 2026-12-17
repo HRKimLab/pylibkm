@@ -97,6 +97,19 @@ def plot_xygrp(x, y, grp=None, errbar_type: str = "sem", *, show_individual: boo
     return h_p, xye
 
 
+def _column_estimate(estimator, y):
+    """MATLAB applies estimator (e.g. @nanmedian) to a matrix column by
+    column; numpy reductions need axis=0 for that."""
+    try:
+        out = estimator(y, axis=0)
+    except TypeError:
+        out = estimator(y)
+    out = np.ravel(out)
+    if out.size != y.shape[1]:
+        raise ValueError(f"estimator returned {out.size} values for {y.shape[1]} columns (it should work column-wise)")
+    return out
+
+
 def plot_xmygrp(
     x,
     y,
@@ -137,7 +150,7 @@ def plot_xmygrp(
         n_here = int(np.count_nonzero(np.any(y[m] != 0, axis=1))) if np.any(m) else 0
         cl.append(f"{g:.2f}, n={n_here}")
         if show_average:
-            mean_row = estimator(y[m])
+            mean_row = _column_estimate(estimator, y[m])
             sem_row = _nansem(y[m])
             h = draw_errorbar(x, mean_row, sem_row, cmap[i_g], errbar_type, ax=ax)
             h_avg.append(h)
