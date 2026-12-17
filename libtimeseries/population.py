@@ -1810,14 +1810,16 @@ def plot_psth_xcorr(cpsth: dict, *, grp=None, grp_lim: int = 20, individual_psth
 
     Returns (rF, pF, fig1, fig2). rF/pF match MATLAB.
 
-    Differences: plot_mpsths here has no `avg_grp` option, so figure 1's
-    average is over all psths instead of one line per `grp` group. MATLAB
+    Both panels pass `avg_grp=grp`, `psth_sort_format='no_sort'` to
+    plot_mpsths as MATLAB does (the lower one also `legend_gnum=1`,
+    `auto_filter_x=0`). Difference: MATLAB
     errors when `grp` is not sorted (`grp_border` is never set); this port
     just draws no group lines.
     """
     import matplotlib.pyplot as plt
 
     names = list(cpsth)
+    avg_grp = grp  # MATLAB's grp default is [], i.e. no grouping in plot_mpsths
     if grp is None:
         grp = np.ones(len(names))
     grp_idx = np.asarray(grp2coloridx(np.asarray(grp, dtype=float), grp_lim).grp_idx, dtype=float).ravel()
@@ -1829,12 +1831,13 @@ def plot_psth_xcorr(cpsth: dict, *, grp=None, grp_lim: int = 20, individual_psth
 
     fig1, (ax_img, ax_pop) = plt.subplots(2, 1, figsize=(6, 7), sharex=True)
     fig1.suptitle("XCorr psths", fontsize=9)
-    plot_mpsths(cpsth, ax=ax_img, plot_type="image", check_ginfo=False)
+    plot_mpsths(cpsth, ax=ax_img, plot_type="image", check_ginfo=False, avg_grp=avg_grp, psth_sort_format="no_sort")
     ax_img.set_yticks(np.arange(len(names)))
     ax_img.set_yticklabels(names, fontsize=6)
     for b in borders:
         ax_img.axhline(b - 0.5, color="k", linestyle=":")
-    plot_mpsths(cpsth, ax=ax_pop, individual_psths=individual_psth, check_ginfo=False)
+    plot_mpsths(cpsth, ax=ax_pop, individual_psths=individual_psth, check_ginfo=False, avg_grp=avg_grp,
+                psth_sort_format="no_sort", legend_gnum=True, auto_filter_x=False)
 
     cc = np.vstack([np.atleast_2d(cpsth[n].mean) for n in names]).T
     r_f, p_f = corr_pairwise(cc)

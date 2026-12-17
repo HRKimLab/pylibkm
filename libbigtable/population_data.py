@@ -215,6 +215,14 @@ def _resolve_summary_paths(
     per subject in mon_of_interest) or 'shared' (paths is None, spec.summary
     itself is the single shared file).
     """
+    # LoadPopulationData5Key.m:243-244: a summary ending in '/' or '\\' (or a list
+    # whose first entry is a directory) selects the per-unit-files branch, not ported
+    is_dir_branch = (isinstance(spec.summary, str) and spec.summary.endswith(("/", "\\"))) or (
+        isinstance(spec.summary, list) and spec.summary and Path(spec.summary[0]).is_dir())
+    if is_dir_branch:
+        raise NotImplementedError(
+            f"ResultSpec {spec.ext!r}: summary {spec.summary!r} is a directory; "
+            "LoadPopulationData5Key's per-unit-files branch is not ported")
     if isinstance(spec.summary, list):
         if len(spec.summary) != len(mon_of_interest):
             raise ValueError(

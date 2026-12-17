@@ -414,9 +414,13 @@ def ts2feature(ts_resp, trigger, trial_start, trial_end, mode):
     mode='latency_nb': first `ts_resp - trial_start[i]` that is > 0, in ms
         ("no boundary": ignores trial_end). trial_start must be a per-trial
         vector here (MATLAB indexes it per trial).
-    Any other mode returns all NaN (MATLAB's switch has no otherwise).
+    Any other mode raises ValueError (MATLAB's switch has no otherwise and
+    silently returns all NaN).
     """
     trigger = np.asarray(trigger, dtype=float).ravel()
+    if mode not in ("latency", "latency_nb"):
+        # MATLAB's switch has no otherwise and returns all NaN; raise instead
+        raise ValueError(f"ts2feature: unknown mode {mode!r} (use 'latency' or 'latency_nb')")
     n_t = trigger.size
     f = np.full(n_t, np.nan)
     if mode == "latency":

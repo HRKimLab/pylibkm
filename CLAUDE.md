@@ -122,6 +122,14 @@ source (see "Known deviations" below).
   skipping MATLAB's default `test_diff=1`; now ported and validated (`ref_mpsths_testdiff.mat`). An option
   that is a no-op in MATLAB itself (e.g. `plot_mpsth_xneuron`'s `smooth_win`) may be accepted and ignored,
   with a comment. Apply this to every new or revisited port.
+  Audit 2026-12-17 (`tests/test_unported_options_errors.py`): an AST scan for unchecked `**kwargs`,
+  accepted-but-unread parameters and string options with no rejecting branch found and fixed:
+  `setfig` ignored `orient_f` (now ports get_panel_layout.m, all orients, `ref_panel_layout.mat`);
+  `plot_psth_xcorr` dropped `grp` (now `avg_grp`); `load_population_data` silently skipped a
+  directory `summary` (per-unit branch, now raises); `plot_bargrp eb_type`, `plot_scatter grp_zscore`,
+  `compute_avggrp estimator`, `ts2feature mode` now reject unknown values (the last three are silent in
+  MATLAB); `cluster_psths` lost its unused Python-only `ax`. Every other unread parameter is a
+  documented MATLAB no-op. Re-run such a scan after each port round.
 
 ## Porting status
 

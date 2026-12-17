@@ -409,7 +409,10 @@ def compute_avggrp(
                 continue
 
             sub = group_data[:, valid_t]
-            if estimator == "mean":
+            if isinstance(estimator, str):
+                if estimator != "mean":
+                    # MATLAB (compute_avggrp.m:80-82) leaves the mean NaN for any other string
+                    raise ValueError(f"estimator must be 'mean' or a percentile (0-100), not {estimator!r}")
                 mean_rsp[i_g, valid_t] = np.nanmean(sub, axis=0)
             else:
                 # MATLAB's prctile treats the i-th order statistic as the

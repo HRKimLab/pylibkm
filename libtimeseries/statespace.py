@@ -594,7 +594,7 @@ def cluster_psths(
     comb_psth, *, nclust: int = 3, ndim: int = 10, dimred: str = "pca",
     auto_crop_x: bool = True, preproc: str = "none",
     ndim_coef_disp: int = 5, ndim_coef_disp_smooth_win: int = 5,
-    random_state: int = 0, ax=None, test_diff=0,
+    random_state: int = 0, test_diff=0,
 ) -> ClusterPsthsResult:
     """Port of libtimeseries/cluster_psths.m, scoped to what its one real
     caller (`demo_analyse_state_space.m`, via `plot_neuron_psths`) actually

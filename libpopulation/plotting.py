@@ -236,7 +236,12 @@ def plot_bargrp(
             alpha=0.25, linewidths=0.6,
         )
 
-    grp_eb = grp_sem if eb_type == "sem" else grp_std
+    if eb_type == "sem":
+        grp_eb = grp_sem
+    elif eb_type == "std":
+        grp_eb = grp_std
+    else:  # plot_bargrp.m:191
+        raise ValueError(f"Unknown errorbar type: {eb_type}")
     ax.errorbar(bar_x, grp_means, yerr=grp_eb, fmt="none", ecolor="k", elinewidth=1.2, capsize=3)
 
     if yl is None:
@@ -631,6 +636,10 @@ def plot_scatter(
     grp2d = grp.reshape(-1, 1) if grp.ndim <= 1 else grp
     grp2d = np.atleast_2d(grp2d) if grp2d.ndim == 2 else grp2d.reshape(len(x), -1)
 
+    if not (isinstance(grp_zscore, str) and grp_zscore == "ymean") and grp_zscore not in (0, 1, 2):
+        # MATLAB's switch has no otherwise and silently leaves x/y unchanged;
+        # an unsupported value is an error here so no one analyses unnormalised data by mistake
+        raise ValueError(f"grp_zscore must be 0, 1, 2 or 'ymean', not {grp_zscore!r}")
     if grp_zscore:
         # MATLAB: [~, ~, grp_idx] = grp2coloridx(grp, grp_lim) -- the first grp
         # column with <= grp_lim values; otherwise everything is one group

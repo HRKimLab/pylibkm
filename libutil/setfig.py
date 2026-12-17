@@ -14,14 +14,9 @@
 #   - create_figure.m's MATLAB-desktop screen-size detection, figure
 #     positioning to keep the title bar on screen, and PaperSize/
 #     PaperPosition print setup.
-#   - setfig's orient_f beyond "landscape" (get_panel_layout.m's orient=0
-#     case): orient=1 (portrait) and orient=2 (size figure by panel
-#     count) exist in MATLAB only to pick a paper-friendly panel grid or
-#     window size; a saved figure here has no fixed physical size to
-#     match, so this port always uses the orient=0 grid formula and a
-#     separate figsize_scale knob for panel size (the orient_f parameter
-#     is still accepted, for call-site compatibility with a literally
-#     ported `setfig(h, v, title, orient_f)`, but ignored).
+#   - the paper/window sizing create_figure.m does per orient_f (the panel
+#     grid get_panel_layout.m picks per orient_f IS ported); figure size is
+#     set by the figsize_scale knob instead.
 #   - gna.m's axis_id argument (re-fetch/rebuild specific existing axes)
 #     and bNewFig mode (one whole figure per panel instead of a subplot
 #     grid) -- neither is used anywhere in the MATLAB scripts this
@@ -33,32 +28,31 @@ import matplotlib.pyplot as plt
 _state = {"h": 1, "v": 1, "i": 1}
 
 
-def _panel_layout(n_panel: int) -> tuple[int, int]:
-    """Port of get_panel_layout.m's orient=0/2 case (landscape) -- the
-    only orient this port's setfig() ever computes (see module
-    docstring). Returns (n_row, n_col)."""
-    if n_panel <= 3:
-        return n_panel, 1
-    if n_panel == 4:
-        return 2, 2
-    if n_panel <= 6:
-        return 2, 3
-    if n_panel <= 8:
-        return 2, 4
-    if n_panel <= 12:
-        return 3, 4
-    if n_panel <= 15:
-        return 3, 5
-    if n_panel <= 20:
-        return 4, 5
-    if n_panel <= 24:
-        return 4, 6
-    if n_panel <= 28:
-        return 4, 7
-    if n_panel <= 32:
-        return 4, 8
-    n_row = 4
-    return n_row, -(-n_panel // n_row)  # ceil division
+def _ceil_div(a, b):
+    return -(-a // b)
+
+
+def _panel_layout(n_panel: int, orient: int = 0) -> tuple[int, int]:
+    """Port of get_panel_layout.m: (n_row, n_col) for n_panel panels.
+    orient 0/2 = landscape, 1 = portrait, 3 = at most 3 rows."""
+    if orient in (0, 2):
+        table = [(3, None), (4, (2, 2)), (6, (2, 3)), (8, (2, 4)), (12, (3, 4)), (15, (3, 5)),
+                 (20, (4, 5)), (24, (4, 6)), (28, (4, 7)), (32, (4, 8))]
+        tail = (4, _ceil_div(n_panel, 4))
+    elif orient == 1:
+        table = [(3, None), (6, (3, 2)), (8, (4, 2)), (12, (4, 3)), (15, (5, 3)),
+                 (20, (5, 4)), (24, (6, 4)), (28, (7, 4)), (32, (8, 4))]
+        tail = (_ceil_div(n_panel, 4), 4)
+    elif orient == 3:
+        table = [(3, None), (4, (2, 2)), (6, (2, 3)), (8, (2, 4)), (12, (3, 4)), (15, (3, 5))]
+        tail = (3, _ceil_div(n_panel, 3))
+    else:
+        # MATLAB's switch has no otherwise and then fails on an undefined n_row
+        raise ValueError(f"orient must be 0, 1, 2 or 3, not {orient!r}")
+    for limit, layout in table:
+        if n_panel <= limit:
+            return (n_panel, 1) if layout is None else layout
+    return tail
 
 
 def setfig(h: int, v: int | None = None, title: str = "", orient_f=None, *, figsize_scale: float = 1.0):
@@ -73,16 +67,17 @@ def setfig(h: int, v: int | None = None, title: str = "", orient_f=None, *, figs
     v : column count; omit to auto-compute the grid from h as a count.
     title : figure suptitle (MATLAB's sTitle) -- for accumulating a title
         onto one axes instead, see libpopulation.plotting._atitle.
-    orient_f : accepted for call-site compatibility with a literally
-        ported `setfig(h, v, title, orient_f)` (real MATLAB's 4th arg);
-        ignored (see module docstring).
+    orient_f : get_panel_layout.m's orient (0/2 landscape, 1 portrait,
+        3 at most 3 rows); picks the grid when v is omitted. None means
+        MATLAB's gP.orient-unset default, 0. Only the grid is ported, not
+        create_figure.m's paper/window sizing.
     figsize_scale : plain multiplier on a fixed base per-panel size (no
         physical paper-size/screen-size logic, unlike real create_figure.m).
 
     Returns the created Figure.
     """
     if v is None:
-        h, v = _panel_layout(h)
+        h, v = _panel_layout(h, 0 if orient_f is None else orient_f)
     fig = plt.figure(figsize=(4.0 * v * figsize_scale, 3.2 * h * figsize_scale))
     if title:
         fig.suptitle(title)
