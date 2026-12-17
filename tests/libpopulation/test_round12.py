@@ -70,8 +70,10 @@ def test_plot_scatter_cmap_and_shapes():
     ax = plt.figure().gca()
     res = plot_scatter(x, y, grp, cmap=cm, ax=ax)
     # 3 < nGrp < 12: one hollow marker shape per group ('v*xo...')
-    np.testing.assert_allclose(res.handles[0].get_edgecolor()[0][:3], np.array(cm[4][0]) / 255)
-    np.testing.assert_allclose(res.handles[1].get_facecolor()[0][:3], np.array(cm[4][1]) / 255)
+    # handles are gscatter-style marker lines (MATLAB MarkerFaceColor 'none')
+    np.testing.assert_allclose(matplotlib.colors.to_rgb(res.handles[0].get_color()), np.array(cm[4][0]) / 255)
+    np.testing.assert_allclose(matplotlib.colors.to_rgb(res.handles[1].get_color()), np.array(cm[4][1]) / 255)
+    assert [h.get_marker() for h in res.handles] == ["v", "*", "x", "o"]
     assert len(res.handles) == 4
 
 

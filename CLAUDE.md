@@ -214,6 +214,17 @@ Dependencies: numpy, scipy, matplotlib, scikit-learn (PCA), pytest.
   `plot_psma`'s legend is in group order with `ginfo.unq_grp_label` text (Python used sample-count order
   and gname). plot_scatter/plot_histgrp/plot_histsig have no `test_type` in MATLAB; plot_barpair_grp
   declares it but never reads it. New packages need `pip install -e .` again (setuptools package list).
+- Scatter style (`tests/libpopulation/test_scatter_style.py`, `ref_scatter_style.mat`, `ref_linspecer.mat`;
+  `validation/demo/matlab_scripts/make_ref_scatter_style.m`, `render_scatter_refs.m`): `plot_scatter`
+  now draws gscatter-style marker lines exactly as plot_scatter.m picks them -- 1 group: black '.' 14/8/3;
+  2-column grp with nGrp<10 (nGrp counts groups x columns): shape+size from column 1, colour letter from
+  column 2 (MATLAB letters mapped to full RGB, 'g' is [0 1 0]); otherwise `get_cmap(nGrp)`, size 9, shapes
+  'v*xo...' for 3<nGrp<12 else '.'. MATLAB draws '.' at 1/3 MarkerSize, matplotlib at 1/2 (2/3 factor).
+  `colors.get_cmap` now ports `linspecer` (km_export) for n>5 -- it used an HSV stand-in. Lesson: the old
+  `matlab_pf_*`/`matlab_bt_p0[367]` references had been rendered with a leftover `global gP.cmap`
+  (DARamping's autumn palette) set in the MATLAB session; clear `gP` before rendering references.
+  `Y:\NeuRLab\protocol_general\plot_scatter.m` is a different variant ('o' size 3, filled/hollow) that
+  shadows libkm when that folder is first on the path.
 - `grouping.py` -- `grp2coloridx`: assigns 1-based group ids + colormap from a grouping variable
 - `colors.py` -- `get_cmap` (group colors) and `get_parula_cmap` (MATLAB's default
   `imagesc`/`image()` colormap since R2014b -- not a matplotlib built-in, so the exact

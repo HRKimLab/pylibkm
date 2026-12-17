@@ -238,7 +238,7 @@ The remaining "Not ported" files are not important; left here for later.
 | `plot_mxmygrp_tr` | `libtimeseries/plotting.py`: `plot_mxmygrp_tr` | Full (1:1) | libtimeseries/plotting.py | none (may run inside a tested caller) |
 | `plot_outcome_grp` | -- | Not ported (unused/legacy) |  | -- |
 | `plot_psychometric` | -- | Not ported (unused/legacy) |  | -- |
-| `plot_scatter` | `libpopulation/plotting.py`: `plot_scatter` | Partial | nonparametric only; no inputname labels; `grp_lim` (round 11); `show_regress_ci`, `cmap` (gP.cmap), per-group marker shapes for 3<nGrp<12 (round 12) | `demo/demo_population_analysis_framework.py`<br>`demo/demo_population_functions.py`<br>`tests/libpopulation/test_population_plots.py` |
+| `plot_scatter` | `libpopulation/plotting.py`: `plot_scatter` | Partial | nonparametric only; no inputname labels; `grp_lim` (round 11); `show_regress_ci`, `cmap` (gP.cmap), per-group marker shapes for 3<nGrp<12 (round 12); gscatter markers/sizes/colours, 2-column grp, group-mean markers and legend placement match MATLAB (scatter style round) | `demo/demo_population_analysis_framework.py`<br>`demo/demo_population_functions.py`<br>`tests/libpopulation/test_population_plots.py`<br>`tests/libpopulation/test_scatter_style.py` |
 | `plot_xmyerr` | `libpopulation/xy_plots.py`: `plot_xmyerr` | Full (1:1) | xy_plots.py | `demo/demo_population_functions.py`<br>`tests/libpopulation/test_population_plots.py` |
 | `plot_xmygrp` | `libpopulation/xy_plots.py`: `plot_xmygrp` | Full (1:1) | xy_plots.py | `demo/demo_population_functions.py` |
 | `plot_xyerr` | `libpopulation/xy_plots.py`: `plot_xyerr` | Full (1:1) | xy_plots.py | `demo/demo_population_functions.py`<br>`tests/libpopulation/test_population_plots.py` |

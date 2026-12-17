@@ -509,6 +509,76 @@ class ScatterResult:
     handles: list = None  # per-group marker artists (MATLAB's 7th output hS)
 
 
+# MATLAB colour letters are full-saturation RGB; matplotlib's 'g','c','m','y'
+# are darker shades, so never pass the letters through.
+_MATLAB_COLOR_LETTERS = {"r": (1, 0, 0), "g": (0, 1, 0), "b": (0, 0, 1), "m": (1, 0, 1), "c": (0, 1, 1),
+                         "y": (1, 1, 0), "k": (0, 0, 0), "w": (1, 1, 1)}
+# MATLAB marker letter -> matplotlib marker ('d' is a full diamond in MATLAB, 'D' here)
+_MATLAB_MARKERS = {".": ".", "v": "v", "*": "*", "x": "x", "o": "o", "+": "+", "s": "s", "d": "D",
+                   "^": "^", "<": "<", ">": ">", "p": "p", "h": "h"}
+
+
+def _mlab_num2str(v) -> str:
+    v = float(v)
+    return str(int(v)) if v == int(v) else f"{v:.5g}"
+
+
+def _scatter_groups(grp2d, n_valid: int, cmap):
+    """plot_scatter.m lines 124-156: the group list and the marker, size and
+    colour gscatter gives each group.
+
+    Groups are the unique rows of `grp2d` (NaN rows dropped), in sorted order,
+    as grpstats' 'gname' and gscatter list them. Like MATLAB, the group count
+    used for the branches is `numel(grp_names)` = #groups x #grp columns.
+    Returns (rows [nG, nCol], styles: list of (marker, markersize, rgb), nGrp).
+    """
+    ok = ~np.any(np.isnan(grp2d), axis=1)
+    rows = np.unique(grp2d[ok], axis=0) if np.any(ok) else np.zeros((0, grp2d.shape[1]))
+    n_comb, n_div = rows.shape
+    n_grp = n_comb * n_div
+
+    def idx_of(col):  # grp2idx(grp_names(:,c)): 0-based index in sorted order
+        return np.searchsorted(np.unique(col), col)
+
+    if n_grp < 10 and n_div == 2:
+        # first column (subject) -> shape and size, second column -> colour letter
+        shapes, letters, sizes = ".v*xo+sd^<>ph", "rgbmcykrgb", [14, 6]
+        i1, i2 = idx_of(rows[:, 0]), idx_of(rows[:, 1])
+        if np.any(i1 >= len(sizes)):
+            raise IndexError("plot_scatter: more than 2 values in grp's first column with nGrp<10 -- "
+                             "MATLAB errors too (grp_size has 2 entries)")
+        styles = [(shapes[a], sizes[a], _MATLAB_COLOR_LETTERS[letters[b]]) for a, b in zip(i1, i2)]
+    elif n_grp == 1:
+        size = 14
+        if n_valid > 100:
+            size = 8
+        if n_valid > 1000:
+            size = 3
+        styles = [(".", size, (0, 0, 0))]
+    else:
+        gcolor = resolve_cmap(n_grp, cmap)  # get_cmap(nGrp): note nGrp, not the number of groups
+        if 3 < n_grp < 12:
+            shapes = "v*xo+sd^<>p"
+            i1 = idx_of(rows[:, 0])
+            marks = [shapes[a % len(shapes)] for a in i1]
+        else:
+            marks = ["."] * n_comb
+        styles = [(marks[i], 9, tuple(gcolor[i % len(gcolor)][:3])) for i in range(n_comb)]
+    return rows, styles, n_grp
+
+
+def _gscatter_line(ax, x, y, marker, size, color):
+    """One gscatter group: a marker-only line, MarkerFaceColor 'none'.
+    MATLAB fills '.' anyway and draws it at 1/3 of MarkerSize, matplotlib at
+    1/2, hence the 2/3 factor for '.'."""
+    mk = _MATLAB_MARKERS[marker]
+    if mk == ".":
+        (h,) = ax.plot(x, y, linestyle="none", marker=".", markersize=size * 2 / 3, color=color)
+    else:
+        (h,) = ax.plot(x, y, linestyle="none", marker=mk, markersize=size, color=color, markerfacecolor="none")
+    return h
+
+
 def plot_scatter(
     x,
     y,
@@ -557,15 +627,16 @@ def plot_scatter(
     """
     x = np.atleast_1d(np.asarray(x, dtype=float)).copy()
     y = np.atleast_1d(np.asarray(y, dtype=float)).copy()
-    grp = np.zeros_like(x) if grp is None else np.atleast_1d(np.asarray(grp, dtype=float))
+    grp = np.zeros_like(x) if grp is None else np.asarray(grp, dtype=float)
+    grp2d = grp.reshape(-1, 1) if grp.ndim <= 1 else grp
+    grp2d = np.atleast_2d(grp2d) if grp2d.ndim == 2 else grp2d.reshape(len(x), -1)
 
     if grp_zscore:
-        # MATLAB: [~, ~, grp_idx] = grp2coloridx(grp, grp_lim) -- more than
-        # grp_lim distinct groups collapse into one group (grp_lim is only
-        # used here in plot_scatter.m)
-        zgrpidx, _ = grp2idx(grp)
-        if np.unique(grp[~np.isnan(grp)]).size > grp_lim:
-            zgrpidx = np.ones_like(grp)
+        # MATLAB: [~, ~, grp_idx] = grp2coloridx(grp, grp_lim) -- the first grp
+        # column with <= grp_lim values; otherwise everything is one group
+        from libtimeseries.grouping import grp2coloridx
+
+        zgrpidx = grp2coloridx(grp2d, grp_lim).grp_idx
         for i_g in range(1, int(np.nanmax(zgrpidx)) + 1) if zgrpidx.size else []:
             m = zgrpidx == i_g
             if grp_zscore == 1:
@@ -580,15 +651,16 @@ def plot_scatter(
                 y[m] = y[m] - np.nanmean(y[m])
 
     ax = ax or plt.gca()
-    b_valid = ~np.isnan(x) & ~np.isnan(y) & ~np.isnan(grp)
+    b_valid = ~np.isnan(x) & ~np.isnan(y) & ~np.any(np.isnan(grp2d), axis=1)
     if not np.any(b_valid):
         ax.set_title("N=0")
         return ScatterResult(np.nan, np.nan, 0, np.nan, np.nan, np.full((0, 2), np.nan), ax=ax)
 
+    # MATLAB: setlim(x(:)) -- the data range padded by 7%
     if xl is None:
-        xl = (float(np.nanmin(x)), float(np.nanmax(x)))
+        xl = tuple(_setlim(x))
     if yl is None:
-        yl = (float(np.nanmin(y)), float(np.nanmax(y)))
+        yl = tuple(_setlim(y))
     if grp_zscore == 1:
         xl = (-3.0, 3.0)
         yl = (-3.0, 3.0)
@@ -596,32 +668,31 @@ def plot_scatter(
 
     r, p, n = corr_n(x[b_valid], y[b_valid], method="spearman")
 
-    grpidx, uniq = grp2idx(grp)
-    n_grp = uniq.size
+    rows, styles, n_grp = _scatter_groups(grp2d, n, cmap)
+    masks = [np.all(grp2d == r, axis=1) for r in rows]
+    if marker_size is not None:
+        styles = [(mk, marker_size, c) for mk, _, c in styles]
 
     h_s = []
     if show_individual:
-        if n_grp <= 1:
-            h_s.append(ax.scatter(x, y, s=(marker_size or 14), color="k"))
-        else:
-            gcolor = resolve_cmap(n_grp, cmap)
-            # plot_scatter.m: 3 < nGrp < 12 also gets one marker shape per
-            # group ('v*xo+sd^<>p'); gscatter draws them as hollow line markers
-            shapes = "v*xo+sd^<>p" if 3 < n_grp < 12 else None
-            for i_g in range(n_grp):
-                m = grpidx == (i_g + 1)
-                if shapes is None:
-                    h_s.append(ax.scatter(x[m], y[m], s=(marker_size or 20), color=gcolor[i_g]))
-                else:
-                    mk = shapes[i_g]
-                    kw = ({"color": gcolor[i_g]} if mk in "*x+" else
-                          {"facecolors": "none", "edgecolors": [gcolor[i_g]]})
-                    h_s.append(ax.scatter(x[m], y[m], s=(marker_size or 20), marker=mk, **kw))
+        # gscatter(x, y, grp, gcolor, gshape, gsize): one line per group
+        for m, (mk, size, color) in zip(masks, styles):
+            h_s.append(_gscatter_line(ax, x[m], y[m], mk, size, color))
 
+    g_r = g_p = np.nan
     if show_grpmean and n_grp > 1:
-        mx = grpstats(x, grp, "mean")
-        my = grpstats(y, grp, "mean")
-        ax.scatter(mx, my, s=(marker_size or 20) + 40, edgecolors="k", facecolors="none")
+        # gscatter of group means ('.' markers, gsize + 10) + SEM cross in darker(gcolor)
+        for m, (mk, size, color) in zip(masks, styles):
+            xm, ym = x[m], y[m]
+            mx, my = np.nanmean(xm), np.nanmean(ym)
+            ex = np.nanstd(xm, ddof=1) / np.sqrt(np.sum(~np.isnan(xm)))
+            ey = np.nanstd(ym, ddof=1) / np.sqrt(np.sum(~np.isnan(ym)))
+            _gscatter_line(ax, [mx], [my], ".", size + 10, color)
+            dark = tuple(0.8 * np.asarray(color, dtype=float))   # darker.m
+            ax.plot([mx, mx], [my - ey, my + ey], color=dark)
+            ax.plot([mx - ex, mx + ex], [my, my], color=dark)
+        means = np.array([[np.nanmean(x[m]), np.nanmean(y[m])] for m in masks])
+        g_r, g_p, _ = corr_n(means[:, 0], means[:, 1], method="spearman")
 
     ax.set_xlim(xl)
     ax.set_ylim(yl)
@@ -670,22 +741,19 @@ def plot_scatter(
     else:
         ax.set_title(f"N={n - n_ol} (OL={n_ol}), r={r:.2f}{ci_bracket} (p={_p2s(p)})")
 
+    if not np.isnan(g_r):
+        _atitle(ax, f"gN={n_grp},gR={g_r:.2f}({_p2s(g_p)})")
+
     if show_individual and 1 <= n_grp < 10:
-        # per-group legend entry with its own Spearman r/p -- MATLAB draws
-        # this even for a single group (n_grp==1), not just when grp is
-        # explicitly given.
-        handles, labels = [], []
-        for i_g in range(n_grp):
-            m = (grpidx == (i_g + 1)) & b_valid
-            r_g2, p_g2, n_g2 = corr_n(x[m], y[m])
-            if 3 < n_grp < 12:
-                mk = "v*xo+sd^<>p"[i_g]
-                (h,) = ax.plot([], [], mk, color=resolve_cmap(n_grp, cmap)[i_g], markerfacecolor="none")
-            else:
-                (h,) = ax.plot([], [], "o", color=("k" if n_grp <= 1 else resolve_cmap(n_grp, cmap)[i_g]))
-            handles.append(h)
-            labels.append(f"{uniq[i_g]:g} (N={n_g2}, r={r_g2:.2f}, p={_p2s(p_g2)})")
-        ax.legend(handles, labels, fontsize=7, loc="best")
+        # plot_scatter.m:276-300. Labels use grp_names{iG} with a linear index,
+        # i.e. the first grp column, as in MATLAB; N counts rows where x+y is not NaN.
+        labels = []
+        for r_, m in zip(rows, masks):
+            r_g2, p_g2, _ = corr_n(x[m], y[m])
+            n_g2 = int(np.sum(~np.isnan(x[m] + y[m])))
+            labels.append(f"{_mlab_num2str(r_[0])} (N={n_g2}, r={r_g2:.2f}, p={_p2s(p_g2)})")
+        loc = "upper left" if (r > 0 and p < 0.1) else "upper right" if (r < 0 and p < 0.1) else "best"
+        ax.legend(h_s, labels, fontsize=7, loc=loc, frameon=False)
 
     if x_label:
         ax.set_xlabel(x_label.replace("_", " "))

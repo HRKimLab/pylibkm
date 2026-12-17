@@ -35,17 +35,55 @@ _FIXED_CMAPS = {
 
 def get_cmap(n_color: int) -> np.ndarray:
     """Default colormap for group coloring. Port of libutil/get_cmap.m's
-    bottom fallback switch (fixed palette for n_color<=5, evenly-spaced
-    hues otherwise as a stand-in for the MATLAB `linspecer` dependency).
-    Does NOT replicate get_cmap.m's own `global gP; gP.cmap` override
-    check at the top of that function -- see `resolve_cmap` below for
-    that half."""
+    bottom fallback switch: fixed palette for n_color<=5, `linspecer(n)`
+    otherwise. Does NOT replicate get_cmap.m's own `global gP; gP.cmap`
+    override check at the top of that function -- see `resolve_cmap` below
+    for that half."""
     if n_color in _FIXED_CMAPS:
         return np.array(_FIXED_CMAPS[n_color], dtype=float)
-    hues = np.linspace(0, 1, n_color, endpoint=False)
-    from matplotlib.colors import hsv_to_rgb
+    return linspecer(n_color)
 
-    return hsv_to_rgb(np.stack([hues, np.full(n_color, 0.65), np.full(n_color, 0.85)], axis=1))
+
+# km_export/linspecer.m (Jonathan Lansey), default (non-qualitative) branch only.
+_SET1 = np.array([[55, 126, 184], [228, 26, 28], [77, 175, 74], [255, 127, 0], [152, 78, 163]], dtype=float)
+_SET1[0] *= 0.85
+_SET1 = (_SET1 / 255) * 0.8 + 0.2                     # brighten(..., .8)
+_SET1JL = np.array([[228, 26, 28], [55, 126, 184], [77, 175, 74], [255, 127, 0], [255, 237, 111],
+                    [166, 86, 40], [247, 129, 191], [153, 153, 153], [152, 78, 163]], dtype=float)
+_SET1JL[4] *= 0.85
+_SET1JL = (_SET1JL / 255) * 0.9 + 0.1                 # brighten(...) default frac .9
+
+
+def _linspecer_colorm(n: int) -> np.ndarray:
+    """linspecer.m's colorm(): colorbrewer 'Spectral' (11 colours, yellow
+    dimmed by .95) pchip-interpolated to n colours, flipped."""
+    from scipy.interpolate import PchipInterpolator
+
+    if n == 1:
+        return np.array([[0.2005, 0.5593, 0.7380]])
+    if n == 2:
+        return np.array([[0.2005, 0.5593, 0.7380], [0.9684, 0.4799, 0.2723]])
+    f = 0.95
+    cmapp = np.array([[158, 1, 66], [213, 62, 79], [244, 109, 67], [253, 174, 97], [254, 224, 139],
+                      [255 * f, 255 * f, 191 * f], [230, 245, 152], [171, 221, 164], [102, 194, 165],
+                      [50, 136, 189], [94, 79, 162]], dtype=float)
+    x = np.linspace(1, n, cmapp.shape[0])
+    xi = np.arange(1, n + 1, dtype=float)
+    out = np.column_stack([PchipInterpolator(x, cmapp[:, i])(xi) for i in range(3)])
+    return np.flipud(out / 255)
+
+
+def linspecer(n: int) -> np.ndarray:
+    """Port of km_export/linspecer.m (`linspecer(N)`, no options): [n, 3] RGB."""
+    if n <= 0:
+        return np.zeros((0, 3))
+    if n == 1:
+        return np.array([[55, 126, 184]]) / 255
+    if n <= 5:
+        return _SET1[:n].copy()
+    if n <= 9:
+        return _SET1JL[:n].copy()
+    return _linspecer_colorm(n)
 
 
 def resolve_cmap(n_color: int, override=None) -> np.ndarray:
