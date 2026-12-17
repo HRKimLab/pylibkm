@@ -186,48 +186,16 @@ def main_analyze(cpsth: dict):
     print(f"combined ss_MP shape: {ss_mp.shape}, TCN_MP shape: {tcn_mp.shape}")
 
     traj_cmap = np.vstack([plt.get_cmap("cool")(np.linspace(0, 1, n_grp))[:, :3], plt.get_cmap("copper")(np.linspace(0, 1, n_grp))[:, :3]])
-    res_combined = analyze_state_space(tcn_mp, grp_label=cond_label)
+    res_combined = analyze_state_space(tcn_mp, grp_label=cond_label, traj_cmap=traj_cmap, plot=True)
     print(f"combined analyze_state_space: pca_explained[:5] = {np.round(res_combined.pca_explained[:5], 2)}")
-
-    ax = plot3_tcn(res_combined.ps_score_3d[:, :, :3], grp_label=cond_label, view_info=2, traj_cmap=traj_cmap)
-    savefig(ax.figure, "03_combined_trajectory")
+    savefig(res_combined.fig_pop, "03a_combined_population_responses")
+    savefig(res_combined.ax_traj.figure, "03_combined_trajectory")
 
     tnc_mp = tcn_mp.transpose(0, 2, 1)
-    res_tnc = analyze_state_space_tnc(tnc_mp)
+    res_tnc = analyze_state_space_tnc(tnc_mp, cond_label=cond_label, traj_cmap=traj_cmap, plot=True)
     print(f"analyze_state_space_tnc: pca_explained[:5] = {np.round(res_tnc.pca_explained[:5], 2)}, rdm shape {res_tnc.rdm.shape}")
-
-    fig, axes = plt.subplots(2, 3, figsize=(12, 7))
-    axes[0, 0].imshow(res_tnc.ss_rsp, aspect="auto", cmap=get_parula_cmap())
-    axes[0, 0].set_title(f"{res_tnc.ss_rsp.shape[0]} timepoints * {res_tnc.ss_rsp.shape[1]} neurons")
-    axes[0, 0].set_xlabel("Neuron")
-    axes[0, 0].set_ylabel("Time (tick)")
-
-    axes[0, 1].plot(res_tnc.pairwise_dist)
-    axes[0, 1].set_title(f"Pairwise distance ({res_tnc.pairwise_dist.shape[1]} pairs)")
-    axes[0, 1].set_xlabel("Time (a.u.)")
-    axes[0, 1].set_ylabel("Distance")
-
-    im = axes[0, 2].imshow(res_tnc.rdm, cmap=get_parula_cmap())
-    axes[0, 2].set_title("RDM (1-rho)")
-    axes[0, 2].set_xlabel("gid")
-    axes[0, 2].set_ylabel("gid")
-    fig.colorbar(im, ax=axes[0, 2])
-
-    tot_explained_tnc = np.cumsum(res_tnc.pca_explained)
-    axes[1, 0].plot(res_tnc.pca_explained, "-o", ms=3, label="Individual")
-    axes[1, 0].plot(tot_explained_tnc, "-o", ms=3, label="Accumulated")
-    axes[1, 0].set_title("PCA, variance explained")
-    axes[1, 0].legend()
-
-    im2 = axes[1, 1].imshow(np.abs(res_tnc.pca_coef[:, :5]), aspect="auto", cmap=get_parula_cmap())
-    axes[1, 1].set_title("PCA, |coef|")
-    axes[1, 1].set_xlabel("PC")
-    axes[1, 1].set_ylabel("Original dimension")
-    fig.colorbar(im2, ax=axes[1, 1])
-    axes[1, 2].axis("off")
-
-    fig.suptitle("Population responses, norm. by zscore (analyze_state_space_tnc)")
-    savefig(fig, "04_tnc_population_responses")
+    savefig(res_tnc.fig_pop, "04_tnc_population_responses")
+    savefig(res_tnc.ax_traj.figure, "04b_tnc_trajectory")
 
     return res_combined
 
@@ -310,6 +278,7 @@ def main_synthetic_sine_wave():
     # n_neuron=200 here takes plot_timecourse_md's nNeuron>2 branch
     # (plot3_tcn, PCA trajectory) -- a single Axes3D, not a raster+psth pair.
     savefig(result.axes.figure, "07_synthetic_timecourse_md")
+    savefig(result.state_space.fig_pop, "07a_synthetic_population_responses")
     print(f"synthetic sine-wave: ss_rsp shape {ss_rsp.shape}, {trig.size} triggers")
 
 
@@ -361,7 +330,11 @@ def main_probe_recording():
         "timestamp", c_spikes, trial_start, -2000, 10000, None,
         n_row=2, n_col=3, event=rew_on, event_header=["RewOn"],
     )
+    # 10 units on a 2x3 grid -> two pages, like MATLAB
+    page2 = axes[0, 6].figure if axes.shape[1] > 6 else None
     savefig(axes[0, 0].figure, "08_probe_neuron_psths")
+    if page2 is not None:
+        savefig(page2, "08b_probe_neuron_psths_page2")
     print(f"plot_neuron_psths: {len(pop_psths)} unit psths, avg_psths.rate_rsp shape {avg_psths.rate_rsp.shape}")
 
     cluster_result = cluster_psths(avg_psths.rate_rsp, test_diff=0)

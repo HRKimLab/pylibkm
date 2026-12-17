@@ -34,7 +34,7 @@ PAGES = [
      "As written, the .m stops in three places: analyze_state_space(TCN_MP0) indexes traj_cmap "
      "out of range, the synthetic cell uses Mante2013's nanstd (the script removes it only in its last "
      "cell), and kmeansinit is not on the path. The runner skips past the first and fixes the path for "
-     "the other two; no .m file was changed. Figures with an a/b suffix are drawn only by MATLAB."),
+     "the other two; no .m file was changed."),
 ]
 
 

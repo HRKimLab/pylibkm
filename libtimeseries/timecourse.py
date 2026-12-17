@@ -103,6 +103,8 @@ def plot_timecourse_md(
             # compute_avggrp_tnc's mean is [Time, Neuron, Group];
             # analyze_state_space wants [Time, Cond, Neuron].
             rsp_tcn = psth.mean.transpose(0, 2, 1)
+            # MATLAB: analyze_state_space(..., 'traj_cmap', cmap) draws both the
+            # 'Population responses' figure and the low-D trajectory.
             state_space = analyze_state_space(
                 rsp_tcn,
                 tick_time=psth.x,
@@ -113,14 +115,10 @@ def plot_timecourse_md(
                 norm_method=norm_method,
                 show_individual=show_individual,
                 sampling_rate=1.0 / dt,
-            )
-            axes = plot3_tcn(
-                state_space.ps_score_3d,
-                tick_time=state_space.tick_time,
-                grp_label=state_space.grp_label,
+                plot=True,
                 traj_cmap=traj_cmap if traj_cmap is not None else psth.cmap,
-                view_info=2,
             )
+            axes = state_space.ax_traj
 
     return TimecourseMDResult(psth=psth, state_space=state_space, axes=axes)
 

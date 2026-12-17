@@ -248,6 +248,8 @@ class StateSpaceResult:
     pca_explained: np.ndarray  # [nComponents] % variance explained
     pca_mu: np.ndarray  # [nNeuron] mean subtracted before PCA
     ps_score_3d: np.ndarray  # [nTime, nCond, nComponents] reshaped PCA scores
+    fig_pop: object = None  # 'Population responses' figure (plot=True)
+    ax_traj: object = None  # 'Trajectories in the low-D space' axes (plot=True)
 
 
 def analyze_state_space(
@@ -264,6 +266,13 @@ def analyze_state_space(
     sampling_rate: float = 100.0,
     mahal_reg: float = 1e-4,
     show_individual: bool = False,
+    plot: bool = False,
+    traj_cmap=None,
+    i_cond=None,
+    dim_method: str = "pca",
+    neuron_label=None,
+    animation=0,
+    decode_method: str = "",
 ) -> StateSpaceResult:
     """Port of the numeric core of libss/analyze_state_space.m.
 
@@ -278,7 +287,18 @@ def analyze_state_space(
         eucl_dist_trial.
     grpid : required (with rate_rsp) if ginfo is not given -- 1-based group id
         per trial, aligned with rate_rsp's trial axis.
+    plot : draw MATLAB's two figures ('Population responses, norm. by ...'
+        via plotting.plot_state_space_population, and the low-D trajectory
+        via plot3_tcn); they are returned as `fig_pop`/`ax_traj`. MATLAB
+        always draws them; off by default here so numeric callers stay
+        figure-free.
+    traj_cmap, i_cond : MATLAB's traj_cmap / iCond (colours, and which
+        conditions the trajectory plot shows). Used only when plot=True.
+    neuron_label, animation, decode_method : accepted and ignored -- MATLAB
+        declares them but never reads them in analyze_state_space.m.
     """
+    if dim_method != "pca":
+        raise NotImplementedError(f"dim_method={dim_method!r}: only 'pca' exists in analyze_state_space.m")
     rsp_tcn = np.asarray(rsp_tcn, dtype=float)
     n_time, n_cond, n_neuron = rsp_tcn.shape
 
@@ -340,6 +360,9 @@ def analyze_state_space(
             ss_base = ss_base.transpose(0, 2, 1).reshape(-1, n_neuron)
             if ss_base.shape[0] <= ss_base.shape[1]:
                 continue
+            # fitgmdist drops rows containing NaN (e.g. a trial whose baseline
+            # window starts before the recording) -- do the same before fitting.
+            ss_base = ss_base[~np.isnan(ss_base).any(axis=1)]
             mu_g = np.mean(ss_base, axis=0)
             # fitgmdist's single-component MLE covariance is normalized by N
             # (biased/population estimator), not N-1.
@@ -352,7 +375,7 @@ def analyze_state_space(
     # each column iC is rspTCN[:, iC, :] flattened time-fastest (matches MATLAB's tmp(:))
     mtx = rsp_tcn.transpose(0, 2, 1).reshape(n_time * n_neuron, n_cond, order="F")
     rho = np.corrcoef(mtx, rowvar=False)
-    rdm = 1 - rho
+    rdm = np.atleast_2d(1 - rho)  # MATLAB corr gives 1x1 for one condition
 
     # PCA on the combined [(time*cond) x neuron] response
     n_components = min(ss_rsp.shape)
@@ -366,7 +389,12 @@ def analyze_state_space(
     n_pc = pca_score.shape[1]
     ps_score_3d = pca_score.reshape(n_time, n_cond, n_pc, order="F")
 
-    return StateSpaceResult(
+    if traj_cmap is not None and np.asarray(traj_cmap).shape[0] != n_cond:
+        raise ValueError("# of traj_cmap should match with # of groups")
+    if grp_label is not None and len(grp_label) != n_cond:
+        raise ValueError("# of grp_label should match with # of groups")
+
+    res = StateSpaceResult(
         ss_rsp=ss_rsp,
         rspTCN=rsp_tcn,
         tick_time=tick_time,
@@ -385,6 +413,16 @@ def analyze_state_space(
         pca_mu=pca_mu,
         ps_score_3d=ps_score_3d,
     )
+    if plot:
+        from .plotting import plot3_tcn, plot_state_space_population
+
+        res.fig_pop = plot_state_space_population(res, traj_cmap=traj_cmap, norm_method=norm_method)
+        ic = np.arange(n_cond) if i_cond is None else np.asarray(i_cond)
+        res.ax_traj = plot3_tcn(
+            ps_score_3d[:, ic, :3], tick_time=tick_time, grp_label=[grp_label[i] for i in ic],
+            traj_cmap=None if traj_cmap is None else np.asarray(traj_cmap)[ic], view_info=2,
+        )
+    return res
 
 
 def analyze_state_space_trials(rsp_tntr: np.ndarray, gid, **kwargs) -> StateSpaceResult:
@@ -432,10 +470,14 @@ class StateSpaceTNCResult:
     pca_explained: np.ndarray
     pca_mu: np.ndarray
     ps_score_3d: np.ndarray  # [nTime, nCond, nComponents]
+    fig_pop: object = None  # 'Population responses' figure (plot=True)
+    ax_traj: object = None  # 'Trajectories in the low-D space' axes (plot=True)
 
 
 def analyze_state_space_tnc(
     rsp_tnc: np.ndarray, *, norm_method: str = "zscore", dist_method: str = "euclidean",
+    plot: bool = False, cond_label=None, traj_cmap=None, i_cond=None, sampling_rate: float = 100.0,
+    dim_method: str = "pca", neuron_label=None, animation=0,
 ) -> StateSpaceTNCResult:
     """Port of libss/analyze_state_space_TNC.m: the `[Time, Neuron, Cond]`
     -axis-order sibling of `analyze_state_space` (which takes
@@ -476,6 +518,12 @@ def analyze_state_space_tnc(
     `StateSpaceResult` here or those fields would silently read as
     fabricated zeros/NaN instead of "doesn't exist in real MATLAB").
     """
+    # plot=True draws MATLAB's two figures (plotting.plot_state_space_tnc_population
+    # and the plot3_tcn trajectory), returned as fig_pop/ax_traj. cond_label is
+    # MATLAB's grp_label for this function; neuron_label/animation are declared
+    # but never read in analyze_state_space_TNC.m.
+    if dim_method != "pca":
+        raise NotImplementedError(f"dim_method={dim_method!r}: only 'pca' exists in analyze_state_space_TNC.m")
     rsp_tnc = np.asarray(rsp_tnc, dtype=float)
     n_time, n_neuron, n_cond = rsp_tnc.shape
 
@@ -492,7 +540,7 @@ def analyze_state_space_tnc(
     # MATLAB's tmp(:) is a column-major (Fortran-order) flatten.
     mtx = np.stack([rsp_tnc[:, :, i_c].flatten(order="F") for i_c in range(n_cond)], axis=1)
     rho = np.corrcoef(mtx, rowvar=False)
-    rdm = 1 - rho
+    rdm = np.atleast_2d(1 - rho)  # MATLAB corr gives 1x1 for one condition
 
     n_components = min(ss_rsp.shape)
     pca = PCA(n_components=n_components)
@@ -505,7 +553,7 @@ def analyze_state_space_tnc(
     n_pc = pca_score.shape[1]
     ps_score_3d = pca_score.reshape(n_time, n_cond, n_pc, order="F")
 
-    return StateSpaceTNCResult(
+    res = StateSpaceTNCResult(
         ss_rsp=ss_rsp,
         pairwise_dist=pairwise_dist,
         rdm=rdm,
@@ -516,6 +564,18 @@ def analyze_state_space_tnc(
         pca_mu=pca_mu,
         ps_score_3d=ps_score_3d,
     )
+    if plot:
+        from .plotting import plot3_tcn, plot_state_space_tnc_population
+
+        res.fig_pop = plot_state_space_tnc_population(res, sampling_rate=sampling_rate, norm_method=norm_method)
+        ic = np.arange(n_cond) if i_cond is None else np.asarray(i_cond)
+        labels = [f"G{i + 1}" for i in range(n_cond)] if cond_label is None else list(cond_label)
+        # MATLAB passes no tick_Time here, so plot3_TCN uses its own (1:nTime)/100 default
+        res.ax_traj = plot3_tcn(
+            ps_score_3d[:, ic, :3], grp_label=[labels[i] for i in ic],
+            traj_cmap=None if traj_cmap is None else np.asarray(traj_cmap)[ic], view_info=2,
+        )
+    return res
 
 
 @dataclass

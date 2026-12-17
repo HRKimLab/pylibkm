@@ -540,3 +540,154 @@ def plot_raster_image(x, data_trial_x_time, *, ax=None, cmap="viridis", **imshow
     ax.set_xlabel("Time (s)")
     ax.set_ylabel("Trial")
     return ax
+
+
+def _refs_at_zero(ax, tick_time):
+    # MATLAB: if tick_Time(1)*tick_Time(end) < 0, draw_refs(0, 0, NaN); xlim(...)
+    from .plot_timecourse import draw_refs
+
+    if tick_time[0] * tick_time[-1] < 0:
+        ax.set_xlim(tick_time[0], tick_time[-1])
+        draw_refs(0, 0, np.nan, ax=ax)
+
+
+def plot_state_space_population(res, *, traj_cmap=None, norm_method: str = "zscore"):
+    """The 'Population responses, norm. by <norm_method>' figure that
+    libss/analyze_state_space.m draws (setfig(3,3), panels filled row by
+    row): z-scored responses (top, two cells wide), pairwise distance,
+    Euclidean and Mahalanobis distance from baseline, RDM, PCA variance
+    explained and |coef| of the first 5 PCs. `res` is a StateSpaceResult.
+
+    MATLAB colours the Euclidean-distance lines with `traj_cmap(iC,:)` and
+    errors when no traj_cmap is given (the demo's first
+    analyze_state_space call stops there). Here the default is the same
+    `cool` map plot3_tcn uses for the trajectories.
+    """
+    import matplotlib.pyplot as plt
+
+    from .colors import get_parula_cmap
+
+    tick = np.asarray(res.tick_time, dtype=float)
+    ss = res.ss_rsp
+    n_time, n_cond, _ = res.rspTCN.shape
+    if traj_cmap is None:
+        traj_cmap = plt.get_cmap("cool")(np.linspace(0, 1, n_cond))
+    traj_cmap = np.asarray(traj_cmap)
+    parula = get_parula_cmap()
+
+    fig = plt.figure(figsize=(13, 10))
+    fig.suptitle(f"Population responses, norm. by {norm_method}")
+    gs = fig.add_gridspec(3, 3)
+    ax = fig.add_subplot(gs[0, :2])
+    if n_cond == 1:
+        im = ax.imshow(ss.T, aspect="auto", cmap=parula, origin="upper",
+                       extent=[tick[0], tick[-1], ss.shape[1] + 0.5, 0.5])
+        # MATLAB draws the t=0 line, then calls imagesc again on top of it,
+        # so only the xlim change survives.
+        if tick[0] * tick[-1] < 0:
+            ax.set_xlim(tick[0], tick[-1])
+        ax.set_xlabel("Time (s)")
+    else:
+        # concatenated conditions: x is the sample index, not time
+        im = ax.imshow(ss.T, aspect="auto", cmap=parula, origin="upper",
+                       extent=[0.5, ss.shape[0] + 0.5, ss.shape[1] + 0.5, 0.5])
+        for x in np.arange(1, n_cond + 1) * n_time:
+            ax.axvline(x, color="k", ls="-", lw=0.5)
+        for x in np.flatnonzero(np.tile(tick, n_cond) == 0) + 1:
+            ax.axvline(x, color="k", ls=":", lw=0.5)
+    ax.set_ylabel("Neuron")
+    fig.colorbar(im, ax=ax)
+    ax.set_title(f"{ss.shape[0]} timepoints, {ss.shape[1]} neurons", fontsize=9)
+
+    ax = fig.add_subplot(gs[0, 2])
+    if res.pairwise_dist.size:
+        ax.plot(tick, res.pairwise_dist)
+    _refs_at_zero(ax, tick)
+    ax.set_xlabel("Time (s)")
+    ax.set_ylabel("Distance")
+    ax.set_title(f"Pairwise distance ({res.pairwise_dist.shape[1]} pairs)", fontsize=9)
+
+    ax = fig.add_subplot(gs[1, 0])
+    if res.eucl_dist_trial is not None:
+        ax.plot(tick, res.eucl_dist_trial, color=[0.5, 0.5, 0.5])
+        ax.plot(tick, np.nanmean(res.eucl_dist_trial, axis=1), color="r")
+    for i_c in range(n_cond):
+        ax.plot(tick, res.eucl_dist[:, i_c], color=traj_cmap[i_c], lw=3, label=res.grp_label[i_c])
+    _refs_at_zero(ax, tick)
+    ax.set_xlabel("Time (s)")
+    ax.set_ylabel("Distance")
+    ax.set_title("Euclidean dist.")
+    ax.legend(fontsize=6)
+
+    ax = fig.add_subplot(gs[1, 1])
+    ax.plot(tick, res.mahal_dist)
+    _refs_at_zero(ax, tick)
+    ax.set_xlabel("Time (s)")
+    ax.set_ylabel("Distance")
+    ax.set_title("Mahalanobis dist.")
+
+    ax = fig.add_subplot(gs[1, 2])
+    fig.colorbar(ax.imshow(res.rdm, cmap=parula, extent=[0.5, n_cond + 0.5, n_cond + 0.5, 0.5]), ax=ax)
+    ax.set_xlabel("gid")
+    ax.set_ylabel("gid")
+    ax.set_title("RDM (1-rho)")
+
+    _plot_pca_panels(fig, gs[2, 0], gs[2, 1], res.pca_explained, res.pca_coef, parula)
+    return fig
+
+
+def _plot_pca_panels(fig, cell_var, cell_coef, explained, coef, parula):
+    ax = fig.add_subplot(cell_var)
+    n = np.arange(1, explained.size + 1)
+    ax.plot(n, explained, "-o", ms=3, label="Individual")
+    ax.plot(n, np.cumsum(explained), "-o", ms=3, label="Accumulated")
+    ax.set_title("PCA, variance explained")
+    ax.legend()
+    ax.set_xlabel("# of dimension")
+    ax.set_ylabel("% varance explained")
+
+    ax = fig.add_subplot(cell_coef)
+    c = np.abs(coef[:, : min(5, coef.shape[1])])
+    fig.colorbar(ax.imshow(c, aspect="auto", cmap=parula, extent=[0.5, c.shape[1] + 0.5, c.shape[0] + 0.5, 0.5]), ax=ax)
+    ax.set_xlabel("PC")
+    ax.set_ylabel("Original dimension")
+    ax.set_title("PCA, |coef|")
+
+
+def plot_state_space_tnc_population(res, *, sampling_rate: float = 100.0, norm_method: str = "zscore"):
+    """The 'Population responses' figure of libss/analyze_state_space_TNC.m
+    (setfig(2,3), filled row by row): z-scored [time*cond x neuron]
+    responses, pairwise distance and RDM (both on the raw input), PCA
+    variance explained and |coef|. `res` is a StateSpaceTNCResult."""
+    import matplotlib.pyplot as plt
+
+    from .colors import get_parula_cmap
+
+    parula = get_parula_cmap()
+    ss = res.ss_rsp
+    n_cond = res.rdm.shape[0]
+    fig = plt.figure(figsize=(13, 7))
+    fig.suptitle(f"Population responses, norm. by {norm_method}")
+    gs = fig.add_gridspec(2, 3)
+
+    ax = fig.add_subplot(gs[0, 0])
+    fig.colorbar(ax.imshow(ss, aspect="auto", cmap=parula,
+                           extent=[0.5, ss.shape[1] + 0.5, ss.shape[0] / sampling_rate, 1 / sampling_rate]), ax=ax)
+    ax.set_xlabel("Neuron")
+    ax.set_ylabel("Time (tick)")
+    ax.set_title(f"{ss.shape[0]} timepoints * {ss.shape[1]} neurons", fontsize=9)
+
+    ax = fig.add_subplot(gs[0, 1])
+    ax.plot(np.arange(1, res.pairwise_dist.shape[0] + 1), res.pairwise_dist)
+    ax.set_xlabel("Time (a.u.)")
+    ax.set_ylabel("Distance")
+    ax.set_title(f"Pairwise distance ({res.pairwise_dist.shape[1]} pairs)", fontsize=9)
+
+    ax = fig.add_subplot(gs[0, 2])
+    fig.colorbar(ax.imshow(res.rdm, cmap=parula, extent=[0.5, n_cond + 0.5, n_cond + 0.5, 0.5]), ax=ax)
+    ax.set_xlabel("gid")
+    ax.set_ylabel("gid")
+    ax.set_title("RDM (1-rho)")
+
+    _plot_pca_panels(fig, gs[1, 0], gs[1, 1], res.pca_explained, res.pca_coef, parula)
+    return fig
