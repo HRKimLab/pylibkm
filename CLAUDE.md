@@ -200,6 +200,15 @@ Dependencies: numpy, scipy, matplotlib, scikit-learn (PCA), pytest.
   `textscan`. MATLAB-session gotcha: other copies of `plot_timecourse`, `compute_avggrp`, `plot_psma`,
   etc. (Adam's folders, `Y:\NeuRLab\protocol_general`) shadow libkm on the MCP path -- add
   `genpath('Z:\km_lab\libkm')` with `-begin` (excluding deprecated/.git/private) before validating.
+- Round 13 (`tests/libtimeseries/test_round13.py`, `ref_round13.mat`; `tests/libff/test_libff.py`,
+  `ref_libff.mat`; MATLAB scripts in `validation/demo/matlab_scripts/make_ref_*.m`): every remaining
+  `plot_mpsths` option (avg_grp, grp_order_only, sort_by_grp, pct_basediff, use_subgrp_psths, ...;
+  `homogenize_psths(use_subgrp_psths)`, `get_mpsths_events(check_event_timing)`, `plot_psma`
+  `auto_filter_x`/`color_event_by_grp`), `plotsqscatter(test_type='par')` (paired ttest), and the new
+  `libff/` package (photometry preprocessing; demo `demo/demo_photometry_preprocessing.py`). Found:
+  `plot_psma`'s legend is in group order with `ginfo.unq_grp_label` text (Python used sample-count order
+  and gname). plot_scatter/plot_histgrp/plot_histsig have no `test_type` in MATLAB; plot_barpair_grp
+  declares it but never reads it. New packages need `pip install -e .` again (setuptools package list).
 - `grouping.py` -- `grp2coloridx`: assigns 1-based group ids + colormap from a grouping variable
 - `colors.py` -- `get_cmap` (group colors) and `get_parula_cmap` (MATLAB's default
   `imagesc`/`image()` colormap since R2014b -- not a matplotlib built-in, so the exact

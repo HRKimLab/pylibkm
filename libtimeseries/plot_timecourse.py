@@ -283,18 +283,23 @@ def compute_events_on_psth(events, trigger, grpid, event_header):
     return med_events, skip_events
 
 
-def plot_events_on_psth(ax, events, trigger, grpid, event_header):
+def plot_events_on_psth(ax, events, trigger, grpid, event_header, color_grp=None):
     """Port of libtimeseries/plot_events_on_psth.m (+ plot_event_on_psth_table.m):
-    one vertical line per (group, event), colored by event column."""
+    one vertical line per (group, event), colored by event column, or by
+    group (row of `color_grp`, [nG, 3]) when `color_grp` is given."""
     if events is None or np.asarray(events).size == 0:
         return
 
     med_events, skip_events = compute_events_on_psth(events, trigger, grpid, event_header)
+    if color_grp is not None:
+        color_grp = np.atleast_2d(np.asarray(color_grp, dtype=float))
+        if color_grp.shape[0] < len(med_events):
+            raise AssertionError(f"# in color_grp ({color_grp.shape[0]}) should be no less than the # of groups ({len(med_events)})")
     for i_e, header in enumerate(event_header):
         if skip_events[i_e]:
             continue
-        color = _EVENT_COLORS[i_e % len(_EVENT_COLORS)]
-        for g, med in med_events.items():
+        for i_row, (g, med) in enumerate(med_events.items()):
+            color = color_grp[i_row] if color_grp is not None else _EVENT_COLORS[i_e % len(_EVENT_COLORS)]
             ax.axvline(med[i_e], color=color, linewidth=0.8, label=None)
 
 
@@ -486,8 +491,17 @@ def plot_psma(
     marker_size: float = 2.5,
     sig_crit: float = 0.05,
     tag_grp: bool = False,
+    auto_filter_x: bool = True,
+    color_event_by_grp: bool = False,
 ):
     """Port of libtimeseries/plot_psma.m: mean +/- SEM per group.
+
+    `auto_filter_x` (default on, like MATLAB) plots only time points with a
+    finite mean/sem and numel > n_grp*valid_x_crit; off plots every point
+    (gaps then come only from NaNs). `color_event_by_grp` colours event lines
+    by group (cmap) instead of by event. The legend uses
+    `psth.ginfo.unq_grp_label` when the psth has it, like MATLAB, and the
+    group number otherwise.
 
     `tag_grp` (plot_psma.m:125-127): tag each group's artists 'G<i>' -- set as
     the matplotlib gid, the stand-in for MATLAB's graphics 'tag'.
@@ -529,11 +543,27 @@ def plot_psma(
     resample_mask = np.zeros(x.size, dtype=bool)
     resample_mask[::subsample_x] = True
 
+    # plot_psma.m:196-201: group labels from ginfo if possible
+    glabel = None
+    if psth.ginfo is not None:
+        from .psth_ops import _ginfo_field
+
+        lab = _ginfo_field(psth.ginfo, "unq_grp_label")
+        if lab is not None:
+            glabel = [str(v) for v in np.atleast_1d(lab).ravel()]
+            if len(glabel) < len(psth.gname):
+                raise AssertionError("ginfo label and data does not match")
+    if glabel is None:
+        glabel = [_num2str(g) for g in psth.gname]
+
     handles = {}
     for i_g in psth.idx_sorted_by_num:
         i0 = int(i_g) - 1
-        is_valid = ~np.isnan(mean_rate[i0]) & ~np.isnan(psth.sem[i0])
-        is_valid &= psth.numel[i0] > psth.n_grp[i0] * valid_x_crit
+        if auto_filter_x:
+            is_valid = ~np.isnan(mean_rate[i0]) & ~np.isnan(psth.sem[i0])
+            is_valid &= psth.numel[i0] > psth.n_grp[i0] * valid_x_crit
+        else:
+            is_valid = np.ones(x.size, dtype=bool)
         if grp_xlim is not None:
             lo_g, hi_g = grp_xlim[i0]
             is_valid &= (x >= lo_g) & (x < hi_g)
@@ -550,7 +580,7 @@ def plot_psma(
             for art in ax.get_children():
                 if id(art) not in before:
                     art.set_gid(f"G{int(i_g)}")
-        handles[int(i_g)] = (line, str(psth.gname[i0]))
+        handles[int(i_g)] = (line, glabel[i0])
 
     xl, yl = get_plot_range(psth)
     if set_lim in (1, 2):
@@ -595,10 +625,13 @@ def plot_psma(
         if cols:
             events_ms = np.column_stack([psth.event[c] * 1000.0 for c in cols])
             n_g = events_ms.shape[0]
-            plot_events_on_psth(ax, events_ms, np.zeros(n_g), np.arange(1, n_g + 1), cols)
+            plot_events_on_psth(ax, events_ms, np.zeros(n_g), np.arange(1, n_g + 1), cols,
+                                color_grp=cmap if color_event_by_grp else None)
 
     if show_legend and n_color > 1 and handles:
-        order = [int(i) for i in psth.idx_sorted_by_num if int(i) in handles]
+        # plot_psma.m:233-246 fills cL{iG} by group index, so the legend is
+        # in group order (not the idx_sorted_by_num drawing order)
+        order = sorted(handles)
         lines = [handles[i][0] for i in order]
         if legend_gnum:
             gnumel = psth.gnumel
@@ -608,6 +641,14 @@ def plot_psma(
         ax.legend(lines, labels, fontsize=7, loc="best")
 
     return ax
+
+
+def _num2str(v):
+    """MATLAB num2str for a scalar group name (1 -> '1', 0.5 -> '0.5')."""
+    v = float(v)
+    if np.isnan(v):
+        return "NaN"
+    return str(int(v)) if v == int(v) else f"{v:.5g}"  # num2str(pi) = 3.1416
 
 
 def _sort_trial_order(grp, trigger):

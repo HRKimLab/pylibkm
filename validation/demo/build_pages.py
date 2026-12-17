@@ -35,6 +35,10 @@ PAGES = [
      "out of range, the synthetic cell uses Mante2013's nanstd (the script removes it only in its last "
      "cell), and kmeansinit is not on the path. The runner skips past the first and fixes the path for "
      "the other two; no .m file was changed."),
+    ("demo_photometry_preprocessing", "ff", "libff/demo_photometry_preprocessing.m",
+     "demo/demo_photometry_preprocessing.py",
+     "libff: 60 Hz notch, slow-drift baseline and red-channel regression on the example photometry signal "
+     "(preprocess_photometry debug figure)."),
 ]
 
 

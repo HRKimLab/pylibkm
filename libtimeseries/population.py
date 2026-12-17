@@ -219,13 +219,21 @@ def homogenize_psths(
     psth_sort_format: str = "unitkey5",
     valid_x_crit: float = 0.5,
     repack: bool = True,
+    use_subgrp_psths: bool = False,
 ):
-    """Port of libtimeseries/homogenize_psths.m (minus the `use_subgrp_psths`
-    branch, which needs nullify_psth.m -- not ported; confirmed via a
-    real-caller search across all of Z:\\km_lab that `use_subgrp_psths` is
-    never actually set to 1 anywhere, only appearing in this function's
-    own parameter definition -- dead code in practice, not just unexercised
-    by the demo).
+    """Port of libtimeseries/homogenize_psths.m.
+
+    `use_subgrp_psths` (homogenize_psths.m:153-204): the first valid psth's
+    `gname` is the group superset; a psth whose groups are a strict subset
+    of it is expanded to the full set -- its per-group time courses (mean,
+    sem, std, pBaseDiff, ...) get NaN rows for the missing groups, `gnumel`
+    gets zeros, `gname`/`n_grp` become the superset -- and is kept.
+    Like MATLAB, `grp`, `pDiff`, `roc`, `rate_rsp`, `array_rsp` and `event`
+    are left as they were. Deviation: MATLAB also leaves `numel` and
+    `idx_sorted_by_num` in subset form and sets `n_grp` to a scalar, so its
+    plot_psma then reads the wrong rows (or errors) for the expanded psth;
+    here `numel`/`n_grp` are expanded like `gnumel` (zeros for the missing
+    groups) and `idx_sorted_by_num` is mapped to superset positions.
 
     The `ginfo` consistency check replicates real MATLAB's exact
     ASCII-sum hash-encoding scheme: `grp_hash = sum(ord(c) for c in
@@ -354,6 +362,25 @@ def homogenize_psths(
         else:
             print(f"grp hash does not match. exclude {flist[i]}")
 
+    if use_subgrp_psths and np.any(b_valid):
+        i_ref = int(np.flatnonzero(b_valid)[0])
+        ref_grp = np.asarray(adjusted[i_ref].gname, dtype=float).ravel()
+        print(f"use group superset of: {ref_grp}")
+        for i, p in enumerate(adjusted):
+            if p is None or p.gname is None:
+                continue
+            g = np.asarray(p.gname, dtype=float).ravel()
+            b_member = np.isin(g, ref_grp)
+            if np.all(b_member) and b_member.sum() == n_grp:
+                if not b_valid[i]:
+                    raise AssertionError("group matches exactly but psths is not valid. why?")
+                continue
+            if np.all(b_member) and b_member.sum() < n_grp:
+                adjusted[i] = _expand_to_grp_superset(p, ref_grp, n_grp)
+                adjusted_cache[i] = adjusted[i]
+                b_valid[i] = True
+                print(f"{i + 1}th psth: expanded # of groups ({int(b_member.sum())} => {n_grp})")
+
     n_excluded = n_psth - int(np.sum(b_valid))
     if n_excluded:
         print(f"homogenize_psths: excluded {n_excluded} psths")
@@ -371,10 +398,59 @@ def homogenize_psths(
     return _pack(psths, b_valid), x, n_grp, flist, b_valid
 
 
+def _expand_to_grp_superset(p: Psth, ref_grp, n_grp: int) -> Psth:
+    """homogenize_psths.m:168-196: nullify_psth, then refill a subset psth's
+    groups into the superset `ref_grp`'s rows."""
+    from .psth_ops import nullify_psth
+
+    i_member = np.searchsorted(ref_grp, np.asarray(p.gname, dtype=float).ravel()) \
+        if np.all(np.diff(ref_grp) > 0) else \
+        np.array([int(np.flatnonzero(ref_grp == v)[0]) for v in np.asarray(p.gname, dtype=float).ravel()])
+    n_time = np.asarray(p.x).size
+    tmp = nullify_psth(p, None, n_grp)
+    keep = {"x", "grp", "pDiff", "roc", "array_rsp", "rate_rsp", "event"}
+    for f in dataclasses.fields(Psth):
+        name = f.name
+        if name in keep or name in ("cmap", "n_color", "ginfo", "grpid", "resample_bin", "win_len", "p2"):
+            continue
+        if name in ("gnumel", "n_grp"):
+            # MATLAB: gnumel expanded with zeros; n_grp set to the scalar n_grp
+            # (see the docstring for why n_grp is expanded like gnumel here)
+            gn = np.zeros(n_grp)
+            gn[i_member] = np.asarray(getattr(p, name), dtype=float).ravel()
+            setattr(tmp, name, gn)
+        elif name == "gname":
+            tmp.gname = np.asarray(ref_grp).copy()
+        elif name == "idx_sorted_by_num":
+            tmp.idx_sorted_by_num = i_member[np.asarray(p.idx_sorted_by_num, dtype=int).ravel() - 1] + 1
+        elif name == "numel":
+            a = np.zeros((n_grp, n_time))
+            a[i_member, :] = p.numel
+            tmp.numel = a
+        else:
+            orig = getattr(p, name)
+            if isinstance(orig, np.ndarray) and orig.ndim == 2 and orig.shape[1] == n_time:
+                a = np.full((n_grp, n_time), np.nan)
+                a[i_member, :] = orig
+                setattr(tmp, name, a)
+    for name in ("pDiff", "roc", "array_rsp", "rate_rsp", "event"):
+        setattr(tmp, name, copy_value(getattr(p, name)))
+    tmp.cmap = get_cmap(n_grp)
+    tmp.n_color = n_grp
+    return tmp
+
+
+def copy_value(v):
+    import copy
+
+    return copy.deepcopy(v)
+
+
 # --- get_mpsths_events.m --------------------------------------------------
 
 
-def get_mpsths_events(cpsth: dict, *, event_header=None, b_valid_psths=None, event_std_crit: float = 0.1):
+def get_mpsths_events(cpsth: dict, *, event_header=None, b_valid_psths=None, event_std_crit: float = 0.1,
+                      check_event_timing: int = 2):
     """Port of libtimeseries/get_mpsths_events.m: median event timing (s)
     across many psths, keyed by event name, indexed by *local* group
     position (matches Psth.event's convention). Simplified: assumes event
@@ -383,7 +459,14 @@ def get_mpsths_events(cpsth: dict, *, event_header=None, b_valid_psths=None, eve
     mismatched columns (not exercised by the demo -- all psths in a given
     population dataset come from the same experiment/event set in
     practice).
+
+    `check_event_timing` says what happens when a shown event (in
+    `event_header`) varies across psths by more than `event_std_crit` s:
+    0 prints, 1 warns, 2 (default) warns too -- MATLAB opens a msgbox
+    dialog there, which has no non-GUI equivalent -- and 3 raises.
     """
+    if check_event_timing not in (0, 1, 2, 3):
+        raise ValueError(f"check_event_timing must be 0-3, got {check_event_timing!r}")
     names, psth_list = sort_psth_structs(cpsth)
     n_psth = len(psth_list)
     if b_valid_psths is None:
@@ -407,17 +490,24 @@ def get_mpsths_events(cpsth: dict, *, event_header=None, b_valid_psths=None, eve
         stacked = np.full((len(arrs), max_len), np.nan)
         for r, a in enumerate(arrs):
             stacked[r, : len(a)] = a
-        with np.errstate(invalid="ignore"):
+        with np.errstate(invalid="ignore"), warnings.catch_warnings():
+            warnings.simplefilter("ignore", RuntimeWarning)
             med = np.nanmedian(stacked, axis=0)
-            std = np.nanstd(stacked, axis=0)
+            # grpstats(..., @std): sample std (N-1) per group across psths
+            std = np.nanstd(stacked, axis=0, ddof=1)
         combined[name] = med
         if header_set and name in header_set and np.any(std > event_std_crit):
-            misaligned.append(name)
+            misaligned.append((name, np.nanmax(std)))
 
     if misaligned:
-        warnings.warn(
-            f"event {' '.join(misaligned)} is not well aligned across sessions (std > {event_std_crit}s)"
-        )
+        msg = (f"event {' '.join(n for n, _ in misaligned)} is not well aligned across sessions "
+               f"(max std = {' '.join(f'{v:.2f}' for _, v in misaligned)} > {event_std_crit:.1f} s)")
+        if check_event_timing == 0:
+            print(msg)
+        elif check_event_timing in (1, 2):
+            warnings.warn(msg)
+        else:
+            raise ValueError(msg)
 
     return combined
 
@@ -547,11 +637,7 @@ def select_representative_psths(psths: dict, per_subject: int) -> tuple[dict, in
 
 
 # plot_mpsths.m options with no Python equivalent (raise if passed).
-_UNPORTED_PLOT_MPSTHS_OPTIONS = (
-    "y_sigmark", "pct_basediff", "h_psth", "avg_grp",
-    "sort_by_grp", "legend_gnum", "auto_filter_x",
-    "color_event_by_grp", "check_event_timing", "use_subgrp_psths", "grp_order_only",
-)
+_UNPORTED_PLOT_MPSTHS_OPTIONS = ()  # every plot_mpsths.m option is ported
 
 # plot_mpsth_xneuron.m options with no Python equivalent (raise if passed).
 _UNPORTED_PLOT_MPSTH_XNEURON_OPTIONS = (
@@ -591,9 +677,32 @@ def plot_mpsths(
     norm_method: str = "none",
     psth_sort_format: str | None = None,
     adjust_clim=None,
+    y_sigmark=None,
+    pct_basediff: bool = False,
+    h_psth=None,
+    avg_grp=None,
+    sort_by_grp: bool = True,
+    legend_gnum: bool = False,
+    auto_filter_x: bool = True,
+    color_event_by_grp: bool = False,
+    check_event_timing: int = 2,
+    use_subgrp_psths: bool = False,
+    grp_order_only: bool = False,
     **unported,
 ):
     """Port of libtimeseries/plot_mpsths.m.
+
+    Options passed on as in MATLAB: `y_sigmark`, `legend_gnum`,
+    `auto_filter_x`, `color_event_by_grp` (plot_psma), `check_event_timing`
+    (get_mpsths_events), `use_subgrp_psths` (homogenize_psths).
+    `avg_grp` (one value per input psth; needs n_grp == 1 and
+    psth_sort_format='no_sort') averages psths by avg_grp instead of by
+    their own groups and colours individual lines by it.
+    `grp_order_only` pools groups by position (1st, 2nd, ...) instead of by
+    gname. `sort_by_grp` (image plot) orders rows by group. `pct_basediff`
+    overlays, on a right-hand axis, the fraction of psths x groups whose
+    pBaseDiff < 0.05 at each time point (MATLAB's superimpose_axes).
+    `h_psth` is accepted and ignored: MATLAB overwrites it before reading it.
 
     `norm_method` ('none', 'max' (97th percentile), 'zscore',
     'zscore_eachgrp', 'roc' (uses each psth's saved `roc`)) normalizes each
@@ -660,7 +769,7 @@ def plot_mpsths(
     if homogenize:
         psths, x, n_grp, _flist, _b_valid = homogenize_psths(
             cpsth, x=x, n_grp=n_grp, adjust_x_anyway=adjust_x_anyway, check_ginfo=check_ginfo,
-            valid_x_crit=valid_x_crit, psth_sort_format=psth_sort_format,
+            valid_x_crit=valid_x_crit, psth_sort_format=psth_sort_format, use_subgrp_psths=use_subgrp_psths,
         )
     else:
         psths = cpsth
@@ -691,6 +800,21 @@ def plot_mpsths(
     else:
         line_color = np.atleast_2d(np.asarray(line_color, dtype=float))
 
+    if avg_grp is not None:
+        # plot_mpsths.m:138-147
+        avg_grp = np.asarray(avg_grp, dtype=float)
+        if avg_grp.ndim == 1:
+            avg_grp = avg_grp[:, None]
+        if n_grp != 1:
+            raise AssertionError("per-psth group should be 1 when arg_grp is given")
+        if n_tot_psths != avg_grp.shape[0]:
+            raise AssertionError("# of avg_grp should match # of input psths")
+        if n_homogenized != avg_grp.shape[0]:
+            raise AssertionError("# of avg_grp should match # of homogenized psths")
+        if psth_sort_format != "no_sort":
+            raise AssertionError("sort option should be no_sort with avg_grp")
+        avg_ginfo = grp2coloridx(avg_grp, 20)
+
     if individual_events is None:
         individual_events = individual_psths
     elif individual_events and not individual_psths:
@@ -698,20 +822,29 @@ def plot_mpsths(
 
     if plot_type == "line" and individual_psths:
         tmp_header = (event_header if event_header else None) if individual_events else None
-        for p in psth_list:
+        for i_r, p in enumerate(psth_list):
+            n_before = len(ax.lines)
             plot_psma(
                 p,
                 eb_type="none",
                 cmap=_brighter3(line_color),
                 ax=ax,
+                mark_diff=mark_diff,
+                base_lim=base_lim,
                 event_header=tmp_header,
                 subsample_x=subsample_x,
                 show_legend=False,
                 grp_xlim=grp_xlim,
                 tag_grp=tag_grp,
+                auto_filter_x=auto_filter_x,
             )
+            if avg_grp is not None and not np.isnan(avg_ginfo.grp_idx[i_r]):
+                # MATLAB: set(tmp, 'color', avg_grp_cmap(avg_grp_idx(iR),:))
+                for ln in ax.lines[n_before:]:
+                    ln.set_color(avg_ginfo.cmap[int(avg_ginfo.grp_idx[i_r]) - 1])
 
     comb_means = np.full((n_psth * n_grp, x.size), np.nan)
+    comb_pbasediff = np.full((n_psth * n_grp, x.size), np.nan)
     comb_grp = np.full(n_psth * n_grp, np.nan)
     for i, p in enumerate(psth_list):
         row = slice(i * n_grp, (i + 1) * n_grp)
@@ -728,7 +861,20 @@ def plot_mpsths(
             comb_means[row, :] = (tmp_mean - np.nanmean(tmp_mean)) / np.nanstd(tmp_mean, ddof=1)
         else:  # 'roc'
             comb_means[row, :] = p.roc
-        comb_grp[row] = p.gname
+        if p.pBaseDiff is not None:
+            pb = np.atleast_2d(np.asarray(p.pBaseDiff, dtype=float))
+            if pb.shape[1] != x.size:
+                raise ValueError(f"combined time points in comb_pBaseDiff ({x.size}) is different from "
+                                 f"[{names[i]}] time points({pb.shape[1]})")
+            comb_pbasediff[row, :] = pb
+        comb_grp[row] = np.arange(1, n_grp + 1) if grp_order_only else p.gname
+
+    if avg_grp is not None:
+        # plot_mpsths.m:214-221
+        if comb_means.shape[0] != avg_grp.shape[0]:
+            raise AssertionError(f"# of combined mean ({comb_means.shape[0]}) should match # of avg_grp ({avg_grp.shape[0]})")
+        comb_grp = avg_grp[:, 0] if avg_grp.shape[1] == 1 else avg_grp
+        line_color = avg_ginfo.cmap
 
     if smooth_win:
         # MATLAB conv2(comb_means, ones(1, w)/w, 'same'): NaNs propagate
@@ -751,7 +897,7 @@ def plot_mpsths(
             avg_psth.ginfo = p.ginfo
             break
 
-    avg_psth.event = get_mpsths_events(psths, event_header=event_header)
+    avg_psth.event = get_mpsths_events(psths, event_header=event_header, check_event_timing=check_event_timing)
 
     if plot_type == "line":
         plot_psma(
@@ -765,6 +911,10 @@ def plot_mpsths(
             grp_xlim=grp_xlim,
             mark_diff=mark_diff,
             tag_grp=tag_grp,
+            y_sigmark=y_sigmark,
+            legend_gnum=legend_gnum,
+            auto_filter_x=auto_filter_x,
+            color_event_by_grp=color_event_by_grp,
         )
         ax.axvline(0, color="k", linestyle=":", linewidth=0.5)
         ax.axhline(0, color="k", linestyle=":", linewidth=0.5)
@@ -779,7 +929,10 @@ def plot_mpsths(
         ginfo = grp2coloridx(avg_psth.grp)
         grp_idx = ginfo.grp_idx
         n_row = grp_idx.size
-        order = np.lexsort((np.arange(n_row), np.where(np.isnan(grp_idx), np.inf, grp_idx)))
+        if sort_by_grp:
+            order = np.lexsort((np.arange(n_row), np.where(np.isnan(grp_idx), np.inf, grp_idx)))
+        else:
+            order = np.arange(n_row)
         plot_continuous_array(avg_psth.x, avg_psth.rate_rsp[order, :], grp_idx[order], skip_nan=True, ax=ax)
 
         if event_header and avg_psth.event:
@@ -792,6 +945,14 @@ def plot_mpsths(
 
         ax.set_ylabel("Neuron #")
         ax.set_xlabel("Time (s)")
+
+    if pct_basediff:
+        # plot_mpsths.m:301-304: superimpose_axes() then plot on the new
+        # right-hand axes (MATLAB divides by all rows, NaN rows included)
+        ax2 = ax.twinx()
+        with np.errstate(invalid="ignore"):
+            ax2.plot(x, np.sum(comb_pbasediff < 0.05, axis=0) / comb_pbasediff.shape[0])
+        ax2.set_xlim(ax.get_xlim())
 
     return avg_psth, psths
 

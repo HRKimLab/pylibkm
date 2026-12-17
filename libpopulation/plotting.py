@@ -419,10 +419,15 @@ def plot_barpair_grp(
     show_individual: bool = True,
     test_mode: str = "allpairs",
     color_bars: bool = False,
+    test_type: str = "nonpar",
     ax=None,
     rng=None,
 ):
     """Port of plot_barpair_grp.m.
+
+    test_type is accepted and ignored: plot_barpair_grp.m declares it
+    ('nonpar', 'par', 'par_cond') but never reads it -- neither test_mode
+    passes it on to plot_barpair/plot_bargrp.
 
     test_mode='allpairs' delegates to plot_bargrp after combining window/
     group into one composite grouping id, matching MATLAB's
@@ -754,8 +759,13 @@ def plotsqscatter(
         p_sr = np.nan
     elif test_type == "nonpar":
         p_sr = _signrank(x[b_valid], y[b_valid])
+    elif test_type == "par":
+        # MATLAB: [~, pSR] = ttest(x, y) -- paired t-test
+        p_sr = ttest_paired(x, y)
     else:
-        raise NotImplementedError("plotsqscatter: test_type='par' is not ported")
+        # 'par_cond' (listed in MATLAB's comment) has no case in the switch, so
+        # MATLAB fails with pSR undefined; anything else does too.
+        raise ValueError(f"plotsqscatter: test_type={test_type!r} is not supported (MATLAB errors too)")
 
     ax.text(0.02, 1.06, f"x<>y (p={_p2s(p_sr)})", transform=ax.transAxes, fontsize=8)
 
