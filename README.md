@@ -5,7 +5,7 @@ Python porting of [libkm](https://github.com/HRKimLab/libkm), a very practical b
 
 # Porting
 
-I used Claude to port MATLAB codes to Python.
+I used Claude to port MATLAB codes to Python. Roughly speaking, about 90% of functions and options that are frequently used are ported.
 
 # Validation
 
