@@ -8,7 +8,7 @@ MATLAB MCP tool) so the Python and MATLAB reference renders below are
 guaranteed to use identical inputs, not just the same generating code.
 
 Run: python demo/demo_population_functions.py
-Produces demo/output/py_pf_*.png for visual comparison against MATLAB.
+Produces validation/demo/py_pf_*.png for visual comparison against MATLAB.
 """
 import warnings
 from pathlib import Path
@@ -25,7 +25,7 @@ from libpopulation.plotting import plot_bargrp, plot_barpair, plot_histgrp, plot
 from libpopulation.xy_plots import plot_xmyerr, plot_xmygrp, plot_xyerr, plot_xygrp
 
 ROOT = Path(__file__).parent
-OUTDIR = ROOT / "output"
+OUTDIR = ROOT.parent / "validation" / "demo"
 OUTDIR.mkdir(exist_ok=True)
 FIXTURE = ROOT.parent / "tests" / "fixtures" / "ref_population_synthetic_input.mat"
 

@@ -41,7 +41,7 @@ one exception, kept at the real file's own real location so the 1:1
 correspondence to the MATLAB source is unambiguous at a glance.
 
 Run: python libss/demo_analyse_state_space.py
-Produces demo/output/py_ss_*.png for visual comparison against MATLAB
+Produces validation/demo/py_ss_*.png for visual comparison against MATLAB
 (same shared output directory every other demo/*.py file writes to).
 """
 from pathlib import Path
@@ -67,7 +67,7 @@ from libtimeseries.timecourse import plot_timecourse_md
 
 PROBE_RECORDING_FPATH = Path(r"Z:\km_lab\libkm\libtimeseries\probe_recording_sample.mat")
 
-OUTDIR = Path(__file__).parent.parent / "demo" / "output"
+OUTDIR = Path(__file__).parent.parent / "validation" / "demo"
 OUTDIR.mkdir(exist_ok=True)
 
 DATA_ROOT = Path(r"Y:\NeuRLab\Analysis")

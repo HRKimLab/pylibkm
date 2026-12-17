@@ -27,7 +27,7 @@ publication-formatting tooling, not analysis; fig2pdf is commented out in
 the MATLAB demo itself).
 
 Run: python demo/demo_timecourse_data_analysis.py
-Produces demo/output/py_NN_*.png for visual comparison against MATLAB.
+Produces validation/demo/py_NN_*.png for visual comparison against MATLAB.
 """
 from pathlib import Path
 
@@ -45,7 +45,7 @@ from libtimeseries.psth_io import dict_to_psth, load_psth, save_psth
 from libtimeseries.rate import conv2rate
 
 ROOT = Path(__file__).parent
-OUTDIR = ROOT / "output"
+OUTDIR = ROOT.parent / "validation" / "demo"
 OUTDIR.mkdir(exist_ok=True)
 
 SAMPLE_SESSION = r"Z:\km_lab\libkm\libtimeseries\sample_session.mat"

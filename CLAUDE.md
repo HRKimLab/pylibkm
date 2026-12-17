@@ -1688,6 +1688,11 @@ Run tests with `.venv\Scripts\python.exe -m pytest`.
 
 ## `demo/` -- worked example + MATLAB-vs-Python visual comparison
 
+All demo figures (`py_*.png` and the MATLAB references `matlab_*.png`) live in
+`validation/demo/`, together with `index.html`, the side-by-side MATLAB-vs-Python
+comparison page (also at https://claude.ai/artifact/LQNs2eSVzVrGPhAwJsDqTE). Use static
+`<img>` tags in such pages: images built in JavaScript do not show in claude.ai artifacts.
+
 `demo/demo_timecourse_data_analysis.py` ports the `plot_timecourse`-relevant
 cells of `libtimeseries/demo_timecourse_data_analysis.m`'s Part 1
 ("single-session analysis") against real session data
@@ -1696,7 +1701,7 @@ MATLAB `table` scipy can't read, so `demo/data/sample_session_event.mat`
 holds a one-time flat-array export of its columns -- regenerate via MATLAB
 MCP if `sample_session.mat` ever changes). Run it with
 `.venv\Scripts\python.exe demo\demo_timecourse_data_analysis.py`; it writes
-`demo/output/py_*.png`. There's no committed MATLAB-side script (plotting
+`validation/demo/py_*.png`. There's no committed MATLAB-side script (plotting
 functions have no numeric output to assert against, per the note above) --
 to regenerate the `matlab_*.png` reference images, re-run the same ~14
 `plot_timecourse` calls via `mcp__matlab__evaluate_matlab_code` against
@@ -1725,7 +1730,7 @@ filename/title alone.
 
 `main_part2()` in the same script ports Part 2 (`plot_mpsths`/
 `plot_mpsth_xneuron`) against the real `GCaMP_TrialOn.mat` (8 psths,
-`n_grp=3`), writing `demo/output/py_p0N_*.png`; its `event` field is loaded
+`n_grp=3`), writing `validation/demo/py_p0N_*.png`; its `event` field is loaded
 from the one-time sidecar export `demo/data/gcamp_trialon_events.mat`
 (regenerate via MATLAB MCP if `GCaMP_TrialOn.mat` ever changes). One MATLAB
 rendering gotcha hit while generating the `matlab_p0N_*.png` references:
@@ -1767,7 +1772,7 @@ behaviors"/"neural responses" `plot_bargrp`/`plot_scatter`/`plotsqscatter`/
 parity for these exact calls is in `tests/libpopulation/test_population_plots.py`'s
 `*_real_data_matches_matlab` tests), and `main_save_load_roundtrip` (a
 `save_results`/`read_cell_data_key` round-trip). Writes
-`demo/output/py_bt_*.png`.
+`validation/demo/py_bt_*.png`.
 
 `demo/demo_population_functions.py` ports `libpopulation/demo_population_analysis_functions.m`
 (synthetic data), covering the rest of the Group A/B functions not
@@ -1776,7 +1781,7 @@ bar plots, xy/line plots). Loads the exact same seeded (`rng(0)`) input
 arrays `tests/libpopulation/test_population_plots.py` validates against, from
 `tests/fixtures/ref_population_synthetic_input.mat`, so the Python and
 MATLAB reference renders are guaranteed to use identical data. Writes
-`demo/output/py_pf_*.png`. To regenerate the `matlab_pf_*.png`/
+`validation/demo/py_pf_*.png`. To regenerate the `matlab_pf_*.png`/
 `matlab_bt_p0*.png` references, re-run the same calls via
 `mcp__matlab__evaluate_matlab_code` against `Z:\km_lab\libkm`, loading
 `ref_population_synthetic_input.mat`/the real `aPD` (see this session's
@@ -1842,7 +1847,7 @@ scaffolding):
    points.
 
 Run with `.venv\Scripts\python.exe demo\demo_analyse_state_space.py`; writes
-`demo/output/py_ss_*.png` (01-05: Motion Parallax; 06-07: synthetic;
+`validation/demo/py_ss_*.png` (01-05: Motion Parallax; 06-07: synthetic;
 08-09: probe recording). Each of the 3 cells above skips independently
 with a clear message if its own required data isn't reachable. To
 regenerate MATLAB-side references for cells 1 and 3, re-run the

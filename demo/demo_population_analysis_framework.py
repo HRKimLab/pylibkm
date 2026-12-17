@@ -6,7 +6,7 @@ LoadPopulationData5Key load step (main_load_population_data) plus its
 plotsqscatter/plot_barpair are ported too.
 
 Run: python demo/demo_bigtable.py
-Produces demo/output/py_bt_*.png for visual comparison against MATLAB.
+Produces validation/demo/py_bt_*.png for visual comparison against MATLAB.
 """
 import warnings
 from pathlib import Path
@@ -21,7 +21,7 @@ from libbigtable.population_data import PopulationData, ResultSpec, load_populat
 from libpopulation.plotting import plot_bargrp, plot_barpair, plot_scatter, plotsqscatter
 
 ROOT = Path(__file__).parent
-OUTDIR = ROOT / "output"
+OUTDIR = ROOT.parent / "validation" / "demo"
 OUTDIR.mkdir(exist_ok=True)
 
 DEMO_ROOT = r"Z:\km_lab\libkm\demo\result"
