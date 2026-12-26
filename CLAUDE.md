@@ -233,6 +233,10 @@ Dependencies: numpy, scipy, matplotlib, scikit-learn (PCA), pytest.
   (DARamping's autumn palette) set in the MATLAB session; clear `gP` before rendering references.
   `Y:\NeuRLab\protocol_general\plot_scatter.m` is a different variant ('o' size 3, filled/hollow) that
   shadows libkm when that folder is first on the path.
+- `plot_mpsths` title (HRK, 2026-12-26; differs from MATLAB on purpose): `title_style='counts'` (default)
+  adds a first line '8 mice, 8 datasets, 991 trials' above MATLAB's n=/nHo=/nTot= line; `'matlab'` gives
+  MATLAB's title alone. Counts come from `population.count_mpsths_n` (averaged psths only; trials = sum of
+  `n_grp`, once per animal+session+run). Tests: `tests/libtimeseries/test_mpsths_title.py`.
 - `grouping.py` -- `grp2coloridx`: assigns 1-based group ids + colormap from a grouping variable
 - `colors.py` -- `get_cmap` (group colors) and `get_parula_cmap` (MATLAB's default
   `imagesc`/`image()` colormap since R2014b -- not a matplotlib built-in, so the exact

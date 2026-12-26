@@ -636,6 +636,43 @@ def select_representative_psths(psths: dict, per_subject: int) -> tuple[dict, in
     return out, int(unq_mids.size)
 
 
+def count_mpsths_n(psths: dict) -> dict:
+    """Count what a cPSTH dict contains (Python only, no MATLAB equivalent).
+
+    Returns n_animal (unique 'm<id>'; None if any name has no animal id),
+    n_dataset (unique animal+session+run; a name that does not parse counts as
+    its own dataset), n_trial and n_psth. n_trial sums each psth's n_grp, so
+    trials without a group are not counted. Psths of one dataset (several
+    neurons) share the same trials, so a dataset counts once, with its largest
+    psth. A psth built from session averages has sessions as its 'trials'.
+    """
+    names = list(psths)
+    ukey = str2unitkey5(names)[:, :3] if names else np.zeros((0, 3))
+    trials = {}
+    for name, key in zip(names, ukey):
+        k = tuple(int(v) for v in key) if np.all(np.isfinite(key)) and key[0] >= 0 and key[1] >= 0 else name
+        n = int(np.nansum(np.asarray(psths[name].n_grp, dtype=float)))
+        trials[k] = max(trials.get(k, 0), n)
+    mids = ukey[:, 0]
+    has_mid = len(names) > 0 and np.all(np.isfinite(mids) & (mids >= 0))
+    return {"n_animal": int(np.unique(mids).size) if has_mid else None,
+            "n_dataset": len(trials), "n_trial": sum(trials.values()), "n_psth": len(names)}
+
+
+def _counts_title(psths: dict) -> str:
+    """'8 mice, 8 datasets, 991 trials' (+ ', N neurons' if datasets have several)."""
+    c = count_mpsths_n(psths)
+
+    def fmt(n, one, many):
+        return f"{n} {one if n == 1 else many}"
+
+    parts = [] if c["n_animal"] is None else [fmt(c["n_animal"], "mouse", "mice")]
+    parts += [fmt(c["n_dataset"], "dataset", "datasets"), fmt(c["n_trial"], "trial", "trials")]
+    if c["n_psth"] > c["n_dataset"]:
+        parts.append(fmt(c["n_psth"], "neuron", "neurons"))
+    return ", ".join(parts)
+
+
 # plot_mpsths.m options with no Python equivalent (raise if passed).
 _UNPORTED_PLOT_MPSTHS_OPTIONS = ()  # every plot_mpsths.m option is ported
 
@@ -688,9 +725,15 @@ def plot_mpsths(
     check_event_timing: int = 2,
     use_subgrp_psths: bool = False,
     grp_order_only: bool = False,
+    title_style: str = "counts",
     **unported,
 ):
     """Port of libtimeseries/plot_mpsths.m.
+
+    `title_style` (Python only): 'counts' puts the number of animals, datasets
+    and trials in the averaged psths (see count_mpsths_n) above MATLAB's
+    'n=/nHo=/nTot=' line (for plot_type 'image', above the image's own 'N='
+    line); 'matlab' shows MATLAB's title alone.
 
     Options passed on as in MATLAB: `y_sigmark`, `legend_gnum`,
     `auto_filter_x`, `color_event_by_grp` (plot_psma), `check_event_timing`
@@ -752,6 +795,8 @@ def plot_mpsths(
     raise_if_unported("plot_mpsths", unported, _UNPORTED_PLOT_MPSTHS_OPTIONS)
     if plot_type not in ("line", "image"):
         raise ValueError(f"Unknown plot_type: {plot_type}")
+    if title_style not in ("counts", "matlab"):
+        raise ValueError(f"title_style must be 'counts' or 'matlab', not {title_style!r}")
 
     if ax is None:
         _, ax = plt.subplots()
@@ -788,10 +833,8 @@ def plot_mpsths(
 
     names, psth_list = sort_psth_structs(psths, psth_sort_format)
     n_psth = len(names)
-    if n_subject is None:
-        ax.set_title(f"n={n_psth}/nHo={n_homogenized}/nTot={n_tot_psths} (nG={n_grp})")
-    else:
-        ax.set_title(f"n={n_psth}/nHo={n_homogenized}/nTot={n_tot_psths} (nS={n_subject},nG={n_grp})")
+    n_txt = f"nG={n_grp}" if n_subject is None else f"nS={n_subject},nG={n_grp}"
+    matlab_title = f"n={n_psth}/nHo={n_homogenized}/nTot={n_tot_psths} ({n_txt})"
 
     if line_color is None or np.atleast_2d(line_color).shape[0] < n_grp:
         if line_color is not None:
@@ -814,6 +857,17 @@ def plot_mpsths(
         if psth_sort_format != "no_sort":
             raise AssertionError("sort option should be no_sort with avg_grp")
         avg_ginfo = grp2coloridx(avg_grp, 20)
+
+    if title_style == "matlab":
+        ax.set_title(matlab_title)
+    else:
+        # psths whose avg_grp is NaN are not averaged, so they are not counted
+        used = {n: p for i, (n, p) in enumerate(zip(names, psth_list))
+                if avg_grp is None or not np.isnan(avg_ginfo.grp_idx[i])}
+        # one title artist, so a caller's later ax.set_title() replaces both lines
+        ax.set_title(f"{_counts_title(used)}\n{matlab_title}", fontsize=8)
+        # keep _atitle (data tags) clear of the second title line
+        ax._atitle_n = max(getattr(ax, "_atitle_n", 0), 1)
 
     if individual_events is None:
         individual_events = individual_psths
@@ -934,6 +988,9 @@ def plot_mpsths(
         else:
             order = np.arange(n_row)
         plot_continuous_array(avg_psth.x, avg_psth.rate_rsp[order, :], grp_idx[order], skip_nan=True, ax=ax)
+        if title_style == "counts":
+            # the image has its own 'N=' title (as in MATLAB); keep the counts above it
+            ax.set_title(f"{_counts_title(used)}\n{ax.get_title()}", fontsize=8)
 
         if event_header and avg_psth.event:
             cols = [event_header] if isinstance(event_header, str) else list(event_header)
