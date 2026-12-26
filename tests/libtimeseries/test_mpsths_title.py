@@ -1,4 +1,4 @@
-"""plot_mpsths title: animal/dataset/trial counts (Python only)."""
+"""plot_mpsths title: animal/dataset/trial counts (same in MATLAB)."""
 import matplotlib
 
 matplotlib.use("Agg")
@@ -64,20 +64,23 @@ def test_image_plot_has_counts():
     ps = {"m5s1r1": _psth([1] * 6), "m5s2r1": _psth([1] * 4)}
     t = _title(ps, plot_type="image")
     assert t[0] == "1 mouse, 2 datasets, 10 trials" and t[1].startswith("N=2/2")
-    assert _title(ps, plot_type="image", title_style="matlab")[0].startswith("N=2/2")
+    assert _title(ps, plot_type="image", title_style="simple")[0].startswith("N=2/2")
 
 
 def test_title_style_option():
     ps = {"m5s1r1": _psth([1] * 6), "m5s2r1": _psth([1] * 4)}
-    assert _title(ps, title_style="matlab") == ["n=2/nHo=2/nTot=2 (nG=1)"]
+    assert _title(ps, title_style="simple") == ["n=2/nHo=2/nTot=2 (nG=1)"]
     with pytest.raises(ValueError, match="title_style"):
         plot_mpsths(ps, title_style="x")
 
 
-def test_foreach_tag_does_not_overlap_title():
+@pytest.mark.parametrize("kw, n_line", [({}, 1), ({"title_style": "detail"}, 2)])
+def test_foreach_title(kw, n_line):
+    # 'simple' by default; the tag does not overlap the title in either style
     ps = {"m5s1r1": _psth([1] * 6), "m6s2r1": _psth([1] * 4)}
-    fig, axes, _ = plot_mpsths_foreach(ps, "subject")
+    fig, axes, _ = plot_mpsths_foreach(ps, "subject", **kw)
     fig.canvas.draw()
     for ax in axes:
+        assert len(ax.get_title().split("\n")) == n_line
         tag = next(t for t in ax.texts if t.get_text() in ("m5", "m6"))
         assert tag.get_window_extent().y0 >= ax.title.get_window_extent().y1

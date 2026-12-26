@@ -637,7 +637,7 @@ def select_representative_psths(psths: dict, per_subject: int) -> tuple[dict, in
 
 
 def count_mpsths_n(psths: dict) -> dict:
-    """Count what a cPSTH dict contains (Python only, no MATLAB equivalent).
+    """Count what a cPSTH dict contains (same as MATLAB's count_mpsths_n.m).
 
     Returns n_animal (unique 'm<id>'; None if any name has no animal id),
     n_dataset (unique animal+session+run; a name that does not parse counts as
@@ -725,15 +725,15 @@ def plot_mpsths(
     check_event_timing: int = 2,
     use_subgrp_psths: bool = False,
     grp_order_only: bool = False,
-    title_style: str = "counts",
+    title_style: str = "detail",
     **unported,
 ):
     """Port of libtimeseries/plot_mpsths.m.
 
-    `title_style` (Python only): 'counts' puts the number of animals, datasets
-    and trials in the averaged psths (see count_mpsths_n) above MATLAB's
-    'n=/nHo=/nTot=' line (for plot_type 'image', above the image's own 'N='
-    line); 'matlab' shows MATLAB's title alone.
+    `title_style`: 'detail' (default) puts the number of animals, datasets and
+    trials in the averaged psths (see count_mpsths_n) above the 'n=/nHo=/nTot='
+    line (for plot_type 'image', above the image's own 'N=' line); 'simple'
+    shows that line alone.
 
     Options passed on as in MATLAB: `y_sigmark`, `legend_gnum`,
     `auto_filter_x`, `color_event_by_grp` (plot_psma), `check_event_timing`
@@ -795,8 +795,8 @@ def plot_mpsths(
     raise_if_unported("plot_mpsths", unported, _UNPORTED_PLOT_MPSTHS_OPTIONS)
     if plot_type not in ("line", "image"):
         raise ValueError(f"Unknown plot_type: {plot_type}")
-    if title_style not in ("counts", "matlab"):
-        raise ValueError(f"title_style must be 'counts' or 'matlab', not {title_style!r}")
+    if title_style not in ("simple", "detail"):
+        raise ValueError(f"title_style must be 'simple' or 'detail', not {title_style!r}")
 
     if ax is None:
         _, ax = plt.subplots()
@@ -834,7 +834,7 @@ def plot_mpsths(
     names, psth_list = sort_psth_structs(psths, psth_sort_format)
     n_psth = len(names)
     n_txt = f"nG={n_grp}" if n_subject is None else f"nS={n_subject},nG={n_grp}"
-    matlab_title = f"n={n_psth}/nHo={n_homogenized}/nTot={n_tot_psths} ({n_txt})"
+    simple_title = f"n={n_psth}/nHo={n_homogenized}/nTot={n_tot_psths} ({n_txt})"
 
     if line_color is None or np.atleast_2d(line_color).shape[0] < n_grp:
         if line_color is not None:
@@ -858,14 +858,14 @@ def plot_mpsths(
             raise AssertionError("sort option should be no_sort with avg_grp")
         avg_ginfo = grp2coloridx(avg_grp, 20)
 
-    if title_style == "matlab":
-        ax.set_title(matlab_title)
+    if title_style == "simple":
+        ax.set_title(simple_title, fontsize=8)
     else:
         # psths whose avg_grp is NaN are not averaged, so they are not counted
         used = {n: p for i, (n, p) in enumerate(zip(names, psth_list))
                 if avg_grp is None or not np.isnan(avg_ginfo.grp_idx[i])}
         # one title artist, so a caller's later ax.set_title() replaces both lines
-        ax.set_title(f"{_counts_title(used)}\n{matlab_title}", fontsize=8)
+        ax.set_title(f"{_counts_title(used)}\n{simple_title}", fontsize=8)
         # keep _atitle (data tags) clear of the second title line
         ax._atitle_n = max(getattr(ax, "_atitle_n", 0), 1)
 
@@ -988,7 +988,7 @@ def plot_mpsths(
         else:
             order = np.arange(n_row)
         plot_continuous_array(avg_psth.x, avg_psth.rate_rsp[order, :], grp_idx[order], skip_nan=True, ax=ax)
-        if title_style == "counts":
+        if title_style == "detail":
             # the image has its own 'N=' title (as in MATLAB); keep the counts above it
             ax.set_title(f"{_counts_title(used)}\n{ax.get_title()}", fontsize=8)
 
@@ -1463,6 +1463,7 @@ def plot_mpsths_foreach(psths: dict, foreach: str, *, n_row: int | None = None, 
     elif n_col is None:
         n_col = int(np.ceil(n_f / n_row))
 
+    kwargs.setdefault("title_style", "simple")  # small panels: short title
     fig, axes = plt.subplots(n_row, n_col, figsize=(5 * n_col, 2.5 * n_row), squeeze=False)
     axes_flat = axes.ravel()
 
